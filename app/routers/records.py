@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.routers.invoices import invoices_cache
 from app.services.database import engine
 
 from ..models import (
@@ -201,9 +202,8 @@ def edit_transaction_record(session: SessionDep, body: RecordEditRow):
 
     if discounts_to_insert:
         session.execute(insert(DiscountRecords).values(discounts_to_insert))
-
     session.commit()
-
+    invoices_cache.clear()
     return {"success": f"transaction record {body.record_id} has been updated"}
 
 
@@ -277,5 +277,6 @@ def delete_transaction_record_row(session: SessionDep, id: int):
 
     session.delete(record)
     session.commit()
+    invoices_cache.clear()
 
     return {"success": f"transaction record {id} has been deleted"}

@@ -1,6 +1,7 @@
 import secrets
+import time
 from collections import OrderedDict
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated
 
@@ -74,20 +75,26 @@ def get_session():
 SessionDep = Annotated[Session, Depends(get_session)]
 
 MAX_CACHE_SIZE = 100
-invoices_cache: OrderedDict[InvoicesCacheQuery, dict] = OrderedDict()
+TTL_SECONDS = 60 * 5
+invoices_cache: OrderedDict[InvoicesCacheQuery, tuple[float, dict]] = OrderedDict()
 
 
 def update_invoices_cache(
     query: InvoicesCacheQuery, invoices: list[Invoices], total: int
 ):
-    if len(invoices_cache) >= MAX_CACHE_SIZE:
+    if query not in invoices_cache and len(invoices_cache) >= MAX_CACHE_SIZE:
         invoices_cache.popitem(last=False)
-    invoices_cache[query] = {"invoices": invoices, "total": total}
+    invoices_cache[query] = (time.monotonic(), {"invoices": invoices, "total": total})
+    invoices_cache.move_to_end(query)
 
 
 def get_invoices_cache(query: InvoicesCacheQuery):
-    cached = invoices_cache.get(query)
-    if cached is None:
+    entry = invoices_cache.get(query)
+    if entry is None:
+        return None
+    ts, cached = entry
+    if time.monotonic() - ts > TTL_SECONDS:
+        del invoices_cache[query]
         return None
     invoices_cache.move_to_end(query)
     return {

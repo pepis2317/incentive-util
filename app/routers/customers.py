@@ -1,4 +1,5 @@
 import datetime
+import time
 from collections import OrderedDict
 from typing import Annotated
 
@@ -39,20 +40,32 @@ def get_session():
 SessionDep = Annotated[Session, Depends(get_session)]
 
 MAX_CACHE_SIZE = 100
-customers_cache: OrderedDict[CustomersCacheQuery, dict] = OrderedDict()
+TTL_SECONDS = 60 * 5
+customers_cache: OrderedDict[CustomersCacheQuery, tuple[float, dict]] = OrderedDict()
 
 
 def update_customers_cache(
     query: CustomersCacheQuery, customers: list[Customers], total: int
 ):
-    if len(customers_cache) >= MAX_CACHE_SIZE:
+    if query not in customers_cache and len(customers_cache) >= MAX_CACHE_SIZE:
         customers_cache.popitem(last=False)
-    customers_cache[query] = {"customers": customers, "total": total}
+    customers_cache[query] = (
+        time.monotonic(),
+        {
+            "customers": customers,
+            "total": total,
+        },
+    )
+    customers_cache.move_to_end(query)
 
 
 def get_customers_cache(query: CustomersCacheQuery):
-    cached = customers_cache.get(query)
-    if cached is None:
+    entry = customers_cache.get(query)
+    if entry is None:
+        return None
+    ts, cached = entry
+    if time.monotonic() - ts > TTL_SECONDS:
+        del customers_cache[query]
         return None
     customers_cache.move_to_end(query)
     return {

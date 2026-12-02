@@ -1,4 +1,5 @@
 import datetime
+import time
 from collections import OrderedDict
 from decimal import Decimal
 from typing import Annotated
@@ -40,18 +41,30 @@ def get_session():
 SessionDep = Annotated[Session, Depends(get_session)]
 
 MAX_CACHE_SIZE = 100
-items_cache: OrderedDict[ItemsCacheQuery, dict] = OrderedDict()
+TTL_SECONDS = 60 * 5
+items_cache: OrderedDict[ItemsCacheQuery, tuple[float, dict]] = OrderedDict()
 
 
 def update_items_cache(query: ItemsCacheQuery, items: list[Items], total: int):
-    if len(items_cache) >= MAX_CACHE_SIZE:
+    if query not in items_cache and len(items_cache) >= MAX_CACHE_SIZE:
         items_cache.popitem(last=False)
-    items_cache[query] = {"items": items, "total": total}
+    items_cache[query] = (
+        time.monotonic(),
+        {
+            "items": items,
+            "total": total,
+        },
+    )
+    items_cache.move_to_end(query)
 
 
 def get_items_cache(query: ItemsCacheQuery):
-    cached = items_cache.get(query)
-    if cached is None:
+    entry = items_cache.get(query)
+    if entry is None:
+        return None
+    ts, cached = entry
+    if time.monotonic() - ts > TTL_SECONDS:
+        del items_cache[query]
         return None
     items_cache.move_to_end(query)
     return {"items": cached["items"], "total": cached["total"], "page": query.page}
@@ -103,7 +116,7 @@ def edit_item(session: SessionDep, body: ItemEditOrAdd):
     item.sell_price = body.sell_price
     item.updated_at = datetime.datetime.now().timestamp()
     session.commit()
-    
+
     items_cache.clear()
     return {"success": f"item {body.id} has been updated"}
 
