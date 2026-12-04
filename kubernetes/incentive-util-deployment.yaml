@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: incentive-util-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: incentive-util-api
+  template:
+    metadata:
+      labels:
+        app: incentive-util-api
+    spec:
+      containers:
+        - name: incentive-util
+          image: ghcr.io/pepis2317/incentive-util:latest
+          command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - secretRef:
+                name: incentive-util-secrets
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: incentive-util-api
+spec:
+  selector:
+    app: incentive-util-api
+  ports:
+    - port: 80
+      targetPort: 8000
