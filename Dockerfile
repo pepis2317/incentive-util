@@ -13,4 +13,5 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-install-project
 
 COPY app/ app/
-COPY backgrounder/ backgrounder/
+#TODO: Uncomment this line when backgrounder is ready
+# COPY backgrounder/ backgrounder/
