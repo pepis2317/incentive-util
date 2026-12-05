@@ -104,7 +104,7 @@ def add_item(session: SessionDep, body: ItemEditOrAdd):
 
 
 @router.delete("/")
-def delete_item(session: SessionDep, id: int):
+def delete_item(session: SessionDep, id: str):
     item = session.get(Items, id)
     if item is None:
         raise HTTPException(status_code=404, detail=f"Unable to find invoice {id}")
