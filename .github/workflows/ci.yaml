@@ -1,8 +1,10 @@
-name: CI
+name: build-and-deploy
 
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - "kubernetes/**"
   pull_request:
 
 env:
@@ -59,3 +61,15 @@ jobs:
             ${{ env.IMAGE}}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Bump image tag
+        run: |
+          cd kubernetes
+          kustomize edit set image ghcr.io/pepis2317/incentive-util=ghcr.io/pepis2317/incentive-util:${{ github.sha }}
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git commit -am "deploy: ${{ github.sha }}" || exit 0
+          git push
