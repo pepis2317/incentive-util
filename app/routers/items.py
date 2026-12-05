@@ -40,35 +40,6 @@ def get_session():
 
 SessionDep = Annotated[Session, Depends(get_session)]
 
-MAX_CACHE_SIZE = 100
-TTL_SECONDS = 60 * 5
-items_cache: OrderedDict[ItemsCacheQuery, tuple[float, dict]] = OrderedDict()
-
-
-def update_items_cache(query: ItemsCacheQuery, items: list[Items], total: int):
-    if query not in items_cache and len(items_cache) >= MAX_CACHE_SIZE:
-        items_cache.popitem(last=False)
-    items_cache[query] = (
-        time.monotonic(),
-        {
-            "items": items,
-            "total": total,
-        },
-    )
-    items_cache.move_to_end(query)
-
-
-def get_items_cache(query: ItemsCacheQuery):
-    entry = items_cache.get(query)
-    if entry is None:
-        return None
-    ts, cached = entry
-    if time.monotonic() - ts > TTL_SECONDS:
-        del items_cache[query]
-        return None
-    items_cache.move_to_end(query)
-    return {"items": cached["items"], "total": cached["total"], "page": query.page}
-
 
 @router.get("/")
 def list_items(
@@ -77,11 +48,6 @@ def list_items(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 10,
 ):
-    query = ItemsCacheQuery(item_query=item_query or "", page=page, page_size=page_size)
-    cached = get_items_cache(query)
-    if cached is not None:
-        return cached
-
     stmt = select(Items)
     if item_query:
         stmt = stmt.where(
@@ -98,7 +64,6 @@ def list_items(
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
-    update_items_cache(query, items, total)
 
     return {"items": items, "total": total, "page": page}
 
@@ -117,7 +82,6 @@ def edit_item(session: SessionDep, body: ItemEditOrAdd):
     item.updated_at = datetime.datetime.now().timestamp()
     session.commit()
 
-    items_cache.clear()
     return {"success": f"item {body.id} has been updated"}
 
 
@@ -142,7 +106,6 @@ def add_item(session: SessionDep, body: ItemEditOrAdd):
         )
     )
     session.commit()
-    items_cache.clear()
     return {"success": f"added new item {body.id}"}
 
 
@@ -154,5 +117,4 @@ def delete_item(session: SessionDep, id: int):
     session.delete(item)
     session.commit()
 
-    items_cache.clear()
     return {"success": f"invoice {id} has been deleted"}
