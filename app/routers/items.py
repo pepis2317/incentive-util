@@ -26,12 +26,6 @@ class ItemEditOrAdd(BaseModel):
     sell_price: Decimal
 
 
-class ItemsCacheQuery(BaseModel):
-    model_config = ConfigDict(frozen=True)
-    item_query: str
-    page: int
-    page_size: int
-
 
 def get_session():
     with Session(engine) as session:
