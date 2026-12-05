@@ -11,15 +11,11 @@ env:
   REGISTRY: ghcr.io
   IMAGE: ghcr.io/pepis2317/incentive-util
 
-permissions:
-  contents: write
-  packages: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       packages: write
     steps:
       - uses: actions/checkout@v4
