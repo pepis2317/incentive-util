@@ -1,23 +1,14 @@
 import datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import selectinload
 
-from app.services.database import engine
+from app.services.database import SessionDep
 
 from ..models import Invoices, TransactionRecords
 
 router = APIRouter(prefix="/reports", tags=["reports"])
-
-
-def get_session():
-    with Session(engine) as session:
-        yield session
-
-
-SessionDep = Annotated[Session, Depends(get_session)]
 
 
 def apply_discount(record: TransactionRecords):

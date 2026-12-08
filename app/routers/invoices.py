@@ -1,16 +1,16 @@
 import secrets
 import time
-from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy import func, insert, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import selectinload
 
-from app.services.database import engine
+from app.models.models import Inventory
+from app.services.database import SessionDep
 
 from ..models import (
     Customers,
@@ -58,14 +58,6 @@ class EditInvoiceAddItem(BaseModel):
     price_snapshot: Decimal
     quantity: int
     discounts: list[ItemDiscount]
-
-
-def get_session():
-    with Session(engine) as session:
-        yield session
-
-
-SessionDep = Annotated[Session, Depends(get_session)]
 
 
 def calculate_undiscounted_total(transaction_records: list[TransactionRecords]):
@@ -313,6 +305,36 @@ def create_invoice(session: SessionDep, body: InvoiceAdd):
     if discounts_to_insert:
         session.execute(insert(DiscountRecords).values(discounts_to_insert))
 
+    if body.type == "sell_in":
+        inventory_updates = [
+            {
+                "item_id": item.item_id,
+                "quantity": item.item_quantity,
+            }
+            for item in body.items
+        ]
+        session.execute(insert(Inventory).values(inventory_updates))
+
+    else:
+        for item in body.items:
+            inventory_record = session.execute(
+                select(Inventory)
+                .where(Inventory.item_id == item.item_id)
+                .order_by(Inventory.created_at.desc())
+            ).scalar_one_or_none()
+
+            if (
+                inventory_record is None
+                or inventory_record.quantity < item.item_quantity
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Not enough inventory for item {item.item_id}",
+                )
+
+            inventory_record.quantity -= item.item_quantity
+            inventory_record.updated_at = datetime.now().timestamp()
+            session.add(inventory_record)
     session.commit()
     return {"success": "invoice created"}
 
@@ -467,6 +489,33 @@ def add_transaction_record_item(session: SessionDep, body: EditInvoiceAddItem):
 
         seen.add(key)
 
+    invoice_type = invoice.type
+    if invoice_type not in ("sell_in", "sell_out"):
+        raise HTTPException(
+            status_code=400, detail=f"Unknown invoice type {invoice_type}"
+        )
+
+    inventory = session.execute(
+        select(Inventory).where(Inventory.item_id == body.item_id).with_for_update()
+    ).scalar_one_or_none()
+
+    if invoice_type == "sell_in":
+        if inventory is None:
+            session.add(Inventory(item_id=body.item_id, quantity=body.quantity))
+        else:
+            inventory.quantity += body.quantity
+    else:
+        if inventory is None:
+            raise HTTPException(
+                status_code=400, detail=f"No inventory record for item {body.item_id}"
+            )
+        if inventory.quantity - body.quantity < 0:
+            raise HTTPException(
+                status_code=400, detail=f"Insufficient stock for item {body.item_id}"
+            )
+        else:
+            inventory.quantity -= body.quantity
+
     invoice_snapshot_id = session.execute(
         insert(InvoiceSnapshots)
         .values(
@@ -553,9 +602,57 @@ def add_transaction_record_item(session: SessionDep, body: EditInvoiceAddItem):
 
 @router.delete("/")
 def delete_invoice(session: SessionDep, id: int):
-    invoice = session.get(Invoices, id)
+    invoice = session.get(
+        Invoices, id, options=[selectinload(Invoices.transaction_records)]
+    )
     if invoice is None:
         raise HTTPException(status_code=404, detail=f"Unable to find invoice {id}")
+
+    invoice_type = invoice.type
+    if invoice_type not in ("sell_in", "sell_out"):
+        raise HTTPException(
+            status_code=400, detail=f"Unknown invoice type {invoice_type}"
+        )
+
+    # Total quantity per item (robust even if an item appears twice)
+    qty_by_item: dict[int, int] = {}
+    for rec in invoice.transaction_records:
+        qty_by_item[rec.item_id] = qty_by_item.get(rec.item_id, 0) + rec.quantity
+
+    inventory_rows = (
+        session.execute(
+            select(Inventory)
+            .where(Inventory.item_id.in_(qty_by_item.keys()))
+            .order_by(Inventory.item_id)
+            .with_for_update()
+        )
+        .scalars()
+        .all()
+    )
+    inventory = {r.item_id: r for r in inventory_rows}
+
+    # Validate everything before mutating anything
+    for item_id, qty in qty_by_item.items():
+        inv = inventory.get(item_id)
+        if inv is None:
+            raise HTTPException(
+                status_code=400, detail=f"No inventory record for item {item_id}"
+            )
+        if invoice_type == "sell_in" and inv.quantity - qty < 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot delete invoice {invoice.transaction_id}: item {item_id} has already been sold",
+            )
+
+    now = datetime.datetime.now().timestamp()
+    for item_id, qty in qty_by_item.items():
+        inv = inventory[item_id]
+        if invoice_type == "sell_in":
+            inv.quantity -= qty
+        else:
+            inv.quantity += qty
+        inv.updated_at = now
+
     session.delete(invoice)
     session.commit()
 

@@ -48,7 +48,22 @@ class Items(Base):
     transaction_record_snapshots: Mapped[list["TransactionRecordSnapshots"]] = (
         relationship("TransactionRecordSnapshots", back_populates="item")
     )
+    inventory: Mapped[list["Inventory"]] = (
+        relationship("Inventory", back_populates="item")
+    )
 
+class Inventory(Base):
+    __tablename__ = "inventory"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_id: Mapped[str] = mapped_column(ForeignKey("items.id"), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("unixepoch()")
+    )
+    updated_at: Mapped[Optional[int]] = mapped_column(Integer)
+
+    item: Mapped["Items"] = relationship("Items", back_populates="inventory")
 
 class Invoices(Base):
     __tablename__ = "invoices"

@@ -1,13 +1,13 @@
 import datetime
 from decimal import Decimal
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func, insert, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import selectinload
 
-from app.services.database import engine
+from app.models.models import Inventory
+from app.services.database import SessionDep
 
 from ..models import (
     DiscountRecords,
@@ -43,13 +43,6 @@ class RecordEditRow(BaseModel):
     discounts_to_add: list[AddDiscountRow]
 
 
-def get_session():
-    with Session(engine) as session:
-        yield session
-
-
-SessionDep = Annotated[Session, Depends(get_session)]
-
 
 def apply_discount(record: TransactionRecords):
     discounts = sorted(record.discount_records, key=lambda d: d.step)
@@ -80,6 +73,12 @@ def edit_transaction_record(session: SessionDep, body: RecordEditRow):
             status_code=404, detail=f"Unable to find record {body.record_id}"
         )
 
+    invoice_type = record.invoice.type
+    if invoice_type not in ("sell_in", "sell_out"):
+        raise HTTPException(
+            status_code=400, detail=f"Unknown invoice type {invoice_type}"
+        )
+
     item_exists = session.execute(
         select(Items).where(Items.id == body.item_id)
     ).scalar_one_or_none()
@@ -100,13 +99,87 @@ def edit_transaction_record(session: SessionDep, body: RecordEditRow):
             detail="Item already exists in this invoice",
         )
 
+    existing_ids = {d.id for d in record.discount_records}
+    missing = (
+        set(body.discounts_to_delete) | {r.discount_record_id for r in body.discounts}
+    ) - existing_ids
+    if missing:
+        raise HTTPException(
+            status_code=404,
+            detail=f"discounts {sorted(missing)} not found on this record",
+        )
+
+    overlap = set(body.discounts_to_delete) & {
+        r.discount_record_id for r in body.discounts
+    }
+    if overlap:
+        raise HTTPException(
+            status_code=400,
+            detail=f"discounts {sorted(overlap)} are both deleted and edited",
+        )
+
+    previous_item_id = record.item_id
+    new_item_id = body.item_id
+
+    inventory_rows = (
+        session.execute(
+            select(Inventory)
+            .where(Inventory.item_id.in_({previous_item_id, new_item_id}))
+            .order_by(Inventory.item_id)
+            .with_for_update()
+        )
+        .scalars()
+        .all()
+    )
+    inventory = {r.item_id: r for r in inventory_rows}
+    previous_inventory_record = inventory.get(previous_item_id)
+    if previous_inventory_record is None:
+        raise HTTPException(
+            status_code=400, detail=f"No inventory record for item {previous_item_id}"
+        )
+
+    new_inventory_record = inventory.get(new_item_id)
+
+    if invoice_type == "sell_in":
+        previous_inventory_record.quantity -= record.quantity
+        previous_inventory_record.updated_at = datetime.datetime.now().timestamp()
+
+        if new_inventory_record is None:
+            new_inventory_record = Inventory(item_id=new_item_id, quantity=0)
+            session.add(new_inventory_record)
+
+        new_inventory_record.quantity += body.quantity
+        new_inventory_record.updated_at = datetime.datetime.now().timestamp()
+
+        if previous_inventory_record.quantity < 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot reduce item {previous_item_id}: units from this invoice were already sold",
+            )
+    else:
+        previous_inventory_record.quantity += record.quantity
+        previous_inventory_record.updated_at = datetime.datetime.now().timestamp()
+
+        if new_inventory_record is None:
+            raise HTTPException(
+                status_code=400, detail=f"No inventory record for item {new_item_id}"
+            )
+
+        if new_inventory_record.quantity < body.quantity:
+            raise HTTPException(
+                status_code=400, detail=f"Insufficient stock for item {new_item_id}"
+            )
+            
+        new_inventory_record.quantity -= body.quantity
+        new_inventory_record.updated_at = datetime.datetime.now().timestamp()
+
     invoice_snapshot_id = session.execute(
         insert(InvoiceSnapshots)
         .values(
             invoice_id=record.invoice_id,
             transaction_id=record.invoice.transaction_id,
             customer_id=record.invoice.customer_id,
-            type=record.invoice.type
+            type=invoice_type,
         )
         .returning(InvoiceSnapshots.id)
     ).scalar_one()
@@ -155,26 +228,20 @@ def edit_transaction_record(session: SessionDep, body: RecordEditRow):
             )
 
     record.quantity = body.quantity
-    record.item_id = body.item_id
+    record.item_id = new_item_id
     record.price_snapshot = body.price_snapshot
     record.updated_at = datetime.datetime.now().timestamp()
     record.invoice.updated_at = datetime.datetime.now().timestamp()
 
     discounts_by_id = {d.id: d for d in record.discount_records}
 
-    for discount_id in body.discounts_to_delete:
-        discount = discounts_by_id.pop(discount_id, None)
-        if discount is None:
-            raise HTTPException(404, f"discount {discount_id} not found on this record")
+    for discount_id in set(body.discounts_to_delete):
+        discount = discounts_by_id.pop(discount_id)
         session.delete(discount)
 
     session.flush()
     for row in body.discounts:
-        discount = discounts_by_id.get(row.discount_record_id)
-        if discount is None:
-            raise HTTPException(
-                404, f"discount {row.discount_record_id} not found on this record"
-            )
+        discount = discounts_by_id[row.discount_record_id]
         discount.type = row.discount_type
         discount.value = row.discount_value
         discount.updated_at = datetime.datetime.now().timestamp()
@@ -220,13 +287,30 @@ def delete_transaction_record_row(session: SessionDep, id: int):
     if record is None:
         raise HTTPException(status_code=404, detail=f"Unable to find record {id}")
 
+    invoice_type = record.invoice.type
+
+    inventory = session.execute(
+        select(Inventory).where(Inventory.item_id == record.item_id).with_for_update()
+    ).scalar_one_or_none()
+    if invoice_type == "sell_in":
+        if inventory.quantity - record.quantity < 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot delete {record.item_id}: items from this invoice were already sold",
+            )
+        inventory.quantity -= record.quantity
+        inventory.updated_at = datetime.datetime.now().timestamp()
+    else:
+        inventory.quantity += record.quantity
+        inventory.updated_at = datetime.datetime.now().timestamp()
+
     invoice_snapshot_id = session.execute(
         insert(InvoiceSnapshots)
         .values(
             invoice_id=record.invoice_id,
             transaction_id=record.invoice.transaction_id,
             customer_id=record.invoice.customer_id,
-            type=record.invoice.type
+            type=invoice_type,
         )
         .returning(InvoiceSnapshots.id)
     ).scalar_one()
@@ -272,8 +356,8 @@ def delete_transaction_record_row(session: SessionDep, id: int):
             session.execute(
                 insert(DiscountRecordSnapshots).values(discount_record_snapshots)
             )
-
+    record.invoice.updated_at = datetime.datetime.now().timestamp()
     session.delete(record)
     session.commit()
 
-    return {"success": f"transaction record {id} has been deleted"}
+    return {"success": f"transaction record {record.id} has been deleted"}

@@ -8,4 +8,5 @@ from .models import (
     Items,
     TransactionRecords,
     TransactionRecordSnapshots,
+    Inventory,
 )
