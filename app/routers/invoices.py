@@ -643,7 +643,7 @@ def delete_invoice(session: SessionDep, id: int):
                 detail=f"Cannot delete invoice {invoice.transaction_id}: item {item_id} has already been sold",
             )
 
-    now = datetime.datetime.now().timestamp()
+    now = datetime.now().timestamp()
     for item_id, qty in qty_by_item.items():
         inv = inventory[item_id]
         if invoice_type == "sell_in":
