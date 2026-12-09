@@ -38,9 +38,9 @@ def calculate_undiscounted_total(transaction_records: list[TransactionRecords]):
 
 
 @router.get("/")
-def get_home_data(session: SessionDep):
-    now = datetime.datetime.now()
-    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+def get_home_data(session: SessionDep, date: datetime.date | None = None):
+    ref = date or datetime.date.today()
+    start = datetime.datetime(ref.year, ref.month, 1)
     end = (start + datetime.timedelta(days=32)).replace(day=1)
 
     start_of_this_month = start.timestamp()
