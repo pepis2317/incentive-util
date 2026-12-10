@@ -29,6 +29,7 @@ class InvoiceEdit(BaseModel):
     id: int
     transaction_id: str
     customer_id: str
+    status: str
 
 
 class InvoiceAdd(BaseModel):
@@ -269,6 +270,7 @@ def create_invoice(session: SessionDep, body: InvoiceAdd):
             transaction_id=body.transaction_id or make_transaction_id(),
             customer_id=body.customer_id,
             type=body.type,
+            status="unpaid"
         )
         .returning(Invoices.id)
     ).scalar_one()
@@ -340,6 +342,12 @@ def create_invoice(session: SessionDep, body: InvoiceAdd):
 
 @router.put("/")
 def edit_invoice(session: SessionDep, body: InvoiceEdit):
+    if body.status != "unpaid" and body.status != "paid":
+        raise HTTPException(
+            status_code=400,
+            detail="Status must be 'paid' or 'unpaid'",
+        )
+        
     invoice = session.get(
         Invoices,
         body.id,
@@ -373,6 +381,7 @@ def edit_invoice(session: SessionDep, body: InvoiceEdit):
             transaction_id=invoice.transaction_id,
             customer_id=invoice.customer_id,
             type=invoice.type,
+            status=invoice.status
         )
         .returning(InvoiceSnapshots.id)
     ).scalar_one()
@@ -422,6 +431,7 @@ def edit_invoice(session: SessionDep, body: InvoiceEdit):
 
     invoice.transaction_id = body.transaction_id
     invoice.customer_id = body.customer_id
+    invoice.status = body.status
     invoice.updated_at = datetime.now().timestamp()
     session.commit()
 
