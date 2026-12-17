@@ -63,7 +63,6 @@ def list_items_in_inventory(
         select(Inventory)
         .join(Inventory.item)
         .options(contains_eager(Inventory.item))
-        .where(Inventory.quantity > 0)
     )
     if item_query:
         stmt = stmt.where(
@@ -91,8 +90,8 @@ def list_items_in_inventory(
             "unit": row.item.unit,
             "base_price": row.item.base_price,
             "sell_price": row.item.sell_price,
-            "created_at": row.item.created_at,
-            "updated_at": row.item.updated_at,
+            "created_at": row.created_at,
+            "updated_at": row.updated_at,
         }
         for row in inventory_records
     ]

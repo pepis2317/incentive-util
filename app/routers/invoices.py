@@ -270,7 +270,7 @@ def create_invoice(session: SessionDep, body: InvoiceAdd):
             transaction_id=body.transaction_id or make_transaction_id(),
             customer_id=body.customer_id,
             type=body.type,
-            status="unpaid"
+            status="unpaid",
         )
         .returning(Invoices.id)
     ).scalar_one()
@@ -306,24 +306,27 @@ def create_invoice(session: SessionDep, body: InvoiceAdd):
     if discounts_to_insert:
         session.execute(insert(DiscountRecords).values(discounts_to_insert))
 
+    item_ids = {i.item_id for i in body.items}
+    inventory_records = session.execute(
+        select(Inventory).where(Inventory.item_id.in_(item_ids))
+    ).scalars()
+    inventory_records_dict = {record.item_id: record for record in inventory_records}
     if body.type == "sell_in":
-        inventory_updates = [
-            {
-                "item_id": item.item_id,
-                "quantity": item.item_quantity,
-            }
-            for item in body.items
-        ]
-        session.execute(insert(Inventory).values(inventory_updates))
+        inventory_to_insert = []
+        for item in body.items:
+            inventory_record = inventory_records_dict.get(item.item_id)
+            if inventory_record is not None:
+                inventory_records_dict[item.item_id].quantity += item.item_quantity
+            else:
+                inventory_to_insert.append(
+                    {"item_id": item.item_id, "quantity": item.item_quantity}
+                )
+        if inventory_to_insert:
+            session.execute(insert(Inventory), inventory_to_insert) 
 
     else:
         for item in body.items:
-            inventory_record = session.execute(
-                select(Inventory)
-                .where(Inventory.item_id == item.item_id)
-                .order_by(Inventory.created_at.desc())
-            ).scalar_one_or_none()
-
+            inventory_record = inventory_records_dict.get(item.item_id)
             if (
                 inventory_record is None
                 or inventory_record.quantity < item.item_quantity
@@ -335,7 +338,6 @@ def create_invoice(session: SessionDep, body: InvoiceAdd):
 
             inventory_record.quantity -= item.item_quantity
             inventory_record.updated_at = datetime.now().timestamp()
-            session.add(inventory_record)
     session.commit()
     return {"success": "invoice created"}
 
@@ -347,7 +349,7 @@ def edit_invoice(session: SessionDep, body: InvoiceEdit):
             status_code=400,
             detail="Status must be 'paid' or 'unpaid'",
         )
-        
+
     invoice = session.get(
         Invoices,
         body.id,
@@ -381,7 +383,7 @@ def edit_invoice(session: SessionDep, body: InvoiceEdit):
             transaction_id=invoice.transaction_id,
             customer_id=invoice.customer_id,
             type=invoice.type,
-            status=invoice.status
+            status=invoice.status,
         )
         .returning(InvoiceSnapshots.id)
     ).scalar_one()
@@ -524,6 +526,7 @@ def add_transaction_record_item(session: SessionDep, body: EditInvoiceAddItem):
             )
         else:
             inventory.quantity -= body.quantity
+            inventory.updated_at = datetime.now().timestamp
 
     invoice_snapshot_id = session.execute(
         insert(InvoiceSnapshots)
@@ -532,6 +535,7 @@ def add_transaction_record_item(session: SessionDep, body: EditInvoiceAddItem):
             transaction_id=invoice.transaction_id,
             customer_id=invoice.customer_id,
             type=invoice.type,
+            status=invoice.status
         )
         .returning(InvoiceSnapshots.id)
     ).scalar_one()

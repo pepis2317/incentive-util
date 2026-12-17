@@ -180,6 +180,7 @@ def edit_transaction_record(session: SessionDep, body: RecordEditRow):
             transaction_id=record.invoice.transaction_id,
             customer_id=record.invoice.customer_id,
             type=invoice_type,
+            status=record.invoice.status
         )
         .returning(InvoiceSnapshots.id)
     ).scalar_one()
@@ -311,6 +312,7 @@ def delete_transaction_record_row(session: SessionDep, id: int):
             transaction_id=record.invoice.transaction_id,
             customer_id=record.invoice.customer_id,
             type=invoice_type,
+            status=record.invoice.status
         )
         .returning(InvoiceSnapshots.id)
     ).scalar_one()
