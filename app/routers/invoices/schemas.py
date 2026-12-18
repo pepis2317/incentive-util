@@ -1,0 +1,150 @@
+from collections.abc import Sequence
+from datetime import datetime
+from decimal import Decimal
+from typing import ClassVar, TypedDict
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.models import InvoiceSnapshots
+from app.routers.customers.schemas import CustomerOut
+
+
+class InvoiceEdit(BaseModel):
+    id: int
+    invoice_code: str
+    customer_id: str
+    paid: Decimal
+
+
+class StockRow(TypedDict):
+    item_id: str
+    quantity: int
+
+
+class InvoiceAdd(BaseModel):
+    customer_id: str
+    invoice_code: str | None
+    type: str
+    items: list[InvoiceAddItem]
+
+
+class InvoiceAddItem(BaseModel):
+    item_id: str
+    item_quantity: int
+    price_snapshot: int
+    discounts: list[ItemDiscount]
+
+
+class ItemDiscount(BaseModel):
+    discount_type: str
+    discount_value: Decimal
+    discount_step: int
+
+
+class EditInvoiceAddItem(BaseModel):
+    invoice_id: int
+    item_id: str
+    price_snapshot: Decimal
+    quantity: int
+    discounts: list[ItemDiscount]
+
+
+class InvoiceOut(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    id: int
+    invoice_code: str
+    type: str
+    customer_name: str
+    status: str
+    undiscounted_total: Decimal
+    discounted_total: Decimal
+    created_at: datetime
+    updated_at: datetime | None
+
+
+class InvoiceListResponse(BaseModel):
+    invoices: Sequence[InvoiceOut]
+    total: int
+    page: int
+
+
+class CreateOrEditInvoiceResponse(BaseModel):
+    success: str
+
+
+class DiscountOut(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    id: int
+    type: str
+    step: int
+    value: Decimal
+    created_at: datetime
+    updated_at: datetime | None = None
+
+
+class InvoiceItemOut(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    id: int
+    invoice_id: int
+    item_id: str
+    quantity: int
+    price_snapshot: Decimal
+    created_at: datetime
+    updated_at: datetime | None = None
+    discounts: list[DiscountOut] = []
+
+
+class InvoiceItemSnapshotOut(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    id: int
+    invoice_snapshot_id: int
+    item_id: str
+    quantity: int
+    price_snapshot: Decimal
+    created_at: datetime
+    # only has discounts if the model/relationship exists and was loaded
+    discounts: list[DiscountOut] = Field(
+        default=[], validation_alias="discount_snapshots"
+    )
+
+
+class InvoiceSnapshotDetail(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        from_attributes=True, populate_by_name=True
+    )
+
+    id: int
+    invoice_id: int
+    invoice_code: str | None
+    type: str
+    paid: Decimal
+    customer_id: str
+    created_at: datetime
+    items: list[InvoiceItemSnapshotOut] = Field(
+        validation_alias="invoice_item_snapshots"
+    )
+
+
+class InvoiceDetail(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        from_attributes=True, populate_by_name=True
+    )
+
+    id: int
+    invoice_code: str | None
+    type: str
+    paid: Decimal
+    customer_id: str
+    customer: CustomerOut
+    created_at: datetime
+    updated_at: datetime | None = None
+    items: list[InvoiceItemOut] = Field(validation_alias="invoice_items")
+    invoice_snapshots: list[InvoiceSnapshotDetail]
+
+
+class InvoiceDetailResponse(BaseModel):
+    invoice: InvoiceDetail

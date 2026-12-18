@@ -131,7 +131,7 @@ class InvoiceSnapshots(Base):
     customer_id: Mapped[str] = mapped_column(ForeignKey("customers.id"), nullable=False)
     type: Mapped[str] = mapped_column(Text, nullable=False)
     invoice_code: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(Text, nullable=False)
+    paid: Mapped[decimal.Decimal] = mapped_column(Numeric, nullable=False)
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
