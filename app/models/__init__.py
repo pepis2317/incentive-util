@@ -1,12 +1,12 @@
 from .models import (
     Base,
     Customers,
-    DiscountRecords,
-    DiscountRecordSnapshots,
+    Discounts,
+    DiscountSnapshots,
+    InvoiceItems,
+    InvoiceItemSnapshots,
     Invoices,
     InvoiceSnapshots,
     Items,
-    TransactionRecords,
-    TransactionRecordSnapshots,
-    Inventory,
+    Stock,
 )
