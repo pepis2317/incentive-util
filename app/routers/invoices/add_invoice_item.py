@@ -34,13 +34,12 @@ async def get_invoice(session: SessionDep, id: int):
 
 
 def check_duplicate_items(invoice_items: list[InvoiceItems], item_id: str):
-    if invoice_items:
-        invoice_item_ids = {invoice_item.item_id for invoice_item in invoice_items}
-        if item_id in invoice_item_ids:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invoice already has item {item_id}",
-            )
+    invoice_item_ids = {invoice_item.item_id for invoice_item in invoice_items}
+    if item_id in invoice_item_ids:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invoice already has item {item_id}",
+        )
 
 
 async def check_item_exists(session: SessionDep, item_id: str):
@@ -109,7 +108,8 @@ async def handle_add_invoice_item(
 ) -> CreateOrEditInvoiceResponse:
     invoice = await get_invoice(session, body.invoice_id)
 
-    check_duplicate_items(invoice.invoice_items, body.item_id)
+    if invoice.invoice_items:
+        check_duplicate_items(invoice.invoice_items, body.item_id)
 
     await check_item_exists(session, body.item_id)
 

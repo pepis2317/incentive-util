@@ -1,12 +1,7 @@
-from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import contains_eager
+from fastapi import APIRouter, Query
 
-from app.models.models import Items, Stock
 from app.routers.items.add_item import handle_add_item
 from app.routers.items.delete_item import handle_delete_item
 from app.routers.items.edit_item import handle_edit_item
