@@ -6,10 +6,17 @@ from fastapi import APIRouter, Query
 from app.routers.invoices.add_invoice_item import handle_add_invoice_item
 from app.routers.invoices.create_invoice import handle_create_invoice
 from app.routers.invoices.delete_invoice import handle_delete_invoice
+from app.routers.invoices.delete_invoice_item import handle_delete_invoice_item
 from app.routers.invoices.edit_invoice import handle_edit_invoice
+from app.routers.invoices.edit_invoice_item import handle_edit_invoice_item
 from app.routers.invoices.get_invoice_detail import handle_get_invoice_detail
 from app.routers.invoices.list_invoices import handle_list_invoices
-from app.routers.invoices.schemas import EditInvoiceAddItem, InvoiceAdd, InvoiceEdit
+from app.routers.invoices.schemas import (
+    EditInvoiceAddItem,
+    InvoiceAdd,
+    InvoiceEdit,
+    InvoiceItemEditRow,
+)
 from app.services.database import SessionDep
 
 router = APIRouter(prefix="/invoices", tags=["invoices"])
@@ -55,3 +62,13 @@ async def add_invoice_item(session: SessionDep, body: EditInvoiceAddItem):
 @router.delete("/")
 async def delete_invoice(session: SessionDep, id: int):
     return await handle_delete_invoice(session, id)
+
+
+@router.put("/edit-invoice-item")
+async def edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow):
+    return await handle_edit_invoice_item(session, body)
+
+
+@router.delete("/delete-invoice-item")
+async def delete_invoice_item(session: SessionDep, id: int):
+    return await handle_delete_invoice_item(session, id)

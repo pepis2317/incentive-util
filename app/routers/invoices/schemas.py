@@ -1,19 +1,25 @@
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
-from typing import ClassVar, TypedDict
+from typing import Annotated, ClassVar, TypedDict
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
 from app.models.models import InvoiceSnapshots
 from app.routers.customers.schemas import CustomerOut
+from app.routers.items.schemas import ItemOut
+
+MoneyFloat = Annotated[
+    Decimal,
+    PlainSerializer(lambda v: float(v), return_type=float, when_used="json"),
+]
 
 
 class InvoiceEdit(BaseModel):
     id: int
     invoice_code: str
     customer_id: str
-    paid: Decimal
+    paid: MoneyFloat
 
 
 class StockRow(TypedDict):
@@ -37,14 +43,14 @@ class InvoiceAddItem(BaseModel):
 
 class ItemDiscount(BaseModel):
     discount_type: str
-    discount_value: Decimal
+    discount_value: MoneyFloat
     discount_step: int
 
 
 class EditInvoiceAddItem(BaseModel):
     invoice_id: int
     item_id: str
-    price_snapshot: Decimal
+    price_snapshot: MoneyFloat
     quantity: int
     discounts: list[ItemDiscount]
 
@@ -57,8 +63,8 @@ class InvoiceOut(BaseModel):
     type: str
     customer_name: str
     status: str
-    undiscounted_total: Decimal
-    discounted_total: Decimal
+    undiscounted_total: MoneyFloat
+    discounted_total: MoneyFloat
     created_at: datetime
     updated_at: datetime | None
 
@@ -79,7 +85,7 @@ class DiscountOut(BaseModel):
     id: int
     type: str
     step: int
-    value: Decimal
+    value: MoneyFloat
     created_at: datetime
     updated_at: datetime | None = None
 
@@ -90,11 +96,14 @@ class InvoiceItemOut(BaseModel):
     id: int
     invoice_id: int
     item_id: str
+    item: ItemOut
     quantity: int
-    price_snapshot: Decimal
+    price_snapshot: MoneyFloat
     created_at: datetime
     updated_at: datetime | None = None
-    discounts: list[DiscountOut] = []
+    discounts: list[DiscountOut] = Field(
+        default=[], validation_alias="discount_snapshots"
+    )
 
 
 class InvoiceItemSnapshotOut(BaseModel):
@@ -103,11 +112,11 @@ class InvoiceItemSnapshotOut(BaseModel):
     id: int
     invoice_snapshot_id: int
     item_id: str
+    item: ItemOut
     quantity: int
-    price_snapshot: Decimal
+    price_snapshot: MoneyFloat
     created_at: datetime
-    # only has discounts if the model/relationship exists and was loaded
-    discounts: list[DiscountOut] = Field(
+    discount_snapshots: list[DiscountOut] = Field(
         default=[], validation_alias="discount_snapshots"
     )
 
@@ -121,7 +130,7 @@ class InvoiceSnapshotDetail(BaseModel):
     invoice_id: int
     invoice_code: str | None
     type: str
-    paid: Decimal
+    paid: MoneyFloat
     customer_id: str
     created_at: datetime
     items: list[InvoiceItemSnapshotOut] = Field(
@@ -137,7 +146,7 @@ class InvoiceDetail(BaseModel):
     id: int
     invoice_code: str | None
     type: str
-    paid: Decimal
+    paid: MoneyFloat
     customer_id: str
     customer: CustomerOut
     created_at: datetime
@@ -148,3 +157,24 @@ class InvoiceDetail(BaseModel):
 
 class InvoiceDetailResponse(BaseModel):
     invoice: InvoiceDetail
+
+
+class DiscountEditRow(BaseModel):
+    discount_id: int
+    discount_type: str
+    discount_value: MoneyFloat
+
+
+class AddDiscountRow(BaseModel):
+    discount_type: str
+    discount_value: MoneyFloat
+
+
+class InvoiceItemEditRow(BaseModel):
+    invoice_item_id: int
+    price_snapshot: MoneyFloat
+    item_id: str
+    quantity: int
+    discounts: list[DiscountEditRow]
+    discounts_to_delete: list[int]
+    discounts_to_add: list[AddDiscountRow]

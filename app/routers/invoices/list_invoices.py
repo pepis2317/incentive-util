@@ -3,10 +3,10 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import Query
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
-from app.models.models import InvoiceItems, Invoices
+from app.models.models import Customers, InvoiceItems, Invoices
 from app.routers.invoices.schemas import InvoiceListResponse
 from app.services.database import SessionDep
 
@@ -47,7 +47,7 @@ def determine_status(paid: Decimal, invoice_items: list[InvoiceItems]):
 async def handle_list_invoices(
     session: SessionDep,
     type: str,
-    invoice_code_query: str | None = None,
+    query: str | None = None,
     from_date: date | None = None,
     to_date: date | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
@@ -64,9 +64,12 @@ async def handle_list_invoices(
         )
         .where(Invoices.type == type)
     )
-    if invoice_code_query:
+    if query:
         stmt = stmt.where(
-            Invoices.invoice_code.contains(invoice_code_query, autoescape=True)
+            or_(
+                Invoices.invoice_code.icontains(query, autoescape=True),
+                Customers.name.icontains(query, autoescape=True),
+            )
         )
 
     if from_date:

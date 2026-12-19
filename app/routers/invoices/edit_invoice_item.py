@@ -1,0 +1,185 @@
+from fastapi import HTTPException
+from sqlalchemy import delete, select
+from sqlalchemy.orm import selectinload
+from sqlalchemy.sql import func, insert
+
+from app.models.models import Discounts, InvoiceItems, Invoices, Items, Stock
+from app.routers.invoices.schemas import (
+    CreateOrEditInvoiceResponse,
+    DiscountEditRow,
+    InvoiceItemEditRow,
+)
+from app.services.database import SessionDep
+from app.services.update_invoice_snapshot import handle_update_invoice_snapshot
+
+
+async def get_invoice_item(session: SessionDep, id: int):
+    invoice_item = await session.get(
+        InvoiceItems,
+        id,
+        options=[
+            selectinload(InvoiceItems.invoice).selectinload(Invoices.invoice_items),
+            selectinload(InvoiceItems.discounts),
+        ],
+    )
+    if invoice_item is None:
+        raise HTTPException(status_code=404, detail=f"Unable to find record {id}")
+    return invoice_item
+
+
+async def check_item_exists(session: SessionDep, item_id: str):
+    item_exists_result = await session.execute(select(Items).where(Items.id == item_id))
+    item_exists = item_exists_result.scalar_one_or_none()
+
+    if item_exists == None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Item {item_id} does not exist",
+        )
+
+
+def check_missing_discounts(
+    discounts: list[Discounts],
+    discounts_to_delete: list[int],
+    discounts_to_edit: list[DiscountEditRow],
+):
+    existing_ids = {d.id for d in discounts}
+    missing = (
+        set(discounts_to_delete) | {r.discount_id for r in discounts_to_edit}
+    ) - existing_ids
+    if missing:
+        raise HTTPException(
+            status_code=404,
+            detail=f"discounts {sorted(missing)} not found on this record",
+        )
+
+
+def check_overlapping_discounts(
+    discounts_to_delete: list[int], discounts_to_edit: list[DiscountEditRow]
+):
+    overlap = set(discounts_to_delete) & {r.discount_id for r in discounts_to_edit}
+    if overlap:
+        raise HTTPException(
+            status_code=400,
+            detail=f"discounts {sorted(overlap)} are both deleted and edited",
+        )
+
+
+async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow):
+    invoice_item = await get_invoice_item(session, body.invoice_item_id)
+    await check_item_exists(session, body.item_id)
+
+    check_missing_discounts(
+        invoice_item.discounts, body.discounts_to_delete, body.discounts
+    )
+    check_overlapping_discounts(body.discounts_to_delete, body.discounts)
+
+    invoice_type = invoice_item.invoice.type
+    if invoice_type not in ("sell_in", "sell_out"):
+        raise HTTPException(
+            status_code=400, detail=f"Unknown invoice type {invoice_type}"
+        )
+
+    previous_item_id = invoice_item.item_id
+    new_item_id = body.item_id
+
+    stock_rows_result = await session.execute(
+        select(Stock)
+        .where(Stock.item_id.in_({previous_item_id, new_item_id}))
+        .order_by(Stock.item_id)
+        .with_for_update()
+    )
+
+    stock_rows = stock_rows_result.scalars().all()
+    stock_dict = {s.item_id: s for s in stock_rows}
+    previous_stock = stock_dict.get(previous_item_id)
+    if previous_stock is None:
+        raise HTTPException(
+            status_code=400, detail=f"No inventory record for item {previous_item_id}"
+        )
+
+    new_stock = stock_dict.get(new_item_id)
+
+    if invoice_type == "sell_in":
+        previous_stock.quantity -= invoice_item.quantity
+
+        if new_stock is None:
+            new_stock = Stock(item_id=new_item_id, quantity=0)
+            session.add(new_stock)
+
+        new_stock.quantity += body.quantity
+
+        if previous_stock.quantity < 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot reduce item {previous_item_id}: units from this invoice were already sold",
+            )
+    else:
+        previous_stock.quantity += invoice_item.quantity
+
+        if new_stock is None:
+            raise HTTPException(
+                status_code=400, detail=f"No inventory record for item {new_item_id}"
+            )
+
+        if new_stock.quantity < body.quantity:
+            raise HTTPException(
+                status_code=400, detail=f"Insufficient stock for item {new_item_id}"
+            )
+
+        new_stock.quantity -= body.quantity
+
+    await handle_update_invoice_snapshot(session, invoice_item.invoice)
+
+    invoice_item.quantity = body.quantity
+    invoice_item.item_id = new_item_id
+    invoice_item.price_snapshot = body.price_snapshot
+    invoice_item.invoice.updated_at = func.now()
+
+    discounts_by_id = {d.id: d for d in invoice_item.discounts}
+    ids_to_delete = set(body.discounts_to_delete)
+    _ = await session.execute(
+        delete(Discounts)
+        .where(Discounts.id.in_(ids_to_delete))
+        .where(Discounts.invoice_item_id == invoice_item.id)
+    )
+
+    for discount_id in set(body.discounts_to_delete):
+        discount = discounts_by_id.pop(discount_id)
+        await session.delete(discount)
+
+    await session.flush()
+
+    for row in body.discounts:
+        discount = discounts_by_id[row.discount_id]
+        discount.type = row.discount_type
+        discount.value = row.discount_value
+        discount.updated_at = func.now()
+
+    sorted_discounts = sorted(discounts_by_id.values(), key=lambda d: d.step)
+    for new_step, discount in enumerate(sorted_discounts, start=1):
+        discount.step = new_step
+
+    latest_step_result = await session.execute(
+        select(func.coalesce(func.max(Discounts.step), 0)).where(
+            Discounts.invoice_item_id == body.invoice_item_id
+        )
+    )
+    latest_step = latest_step_result.scalar_one()
+
+    discounts_to_insert = [
+        {
+            "invoice_item_id": body.invoice_item_id,
+            "step": latest_step + step,
+            "value": discount.discount_value,
+            "type": discount.discount_type,
+        }
+        for step, discount in enumerate(body.discounts_to_add, start=1)
+    ]
+
+    if discounts_to_insert:
+        _ = await session.execute(insert(Discounts).values(discounts_to_insert))
+    await session.commit()
+    return CreateOrEditInvoiceResponse.model_validate(
+        {"success": f"transaction record {body.invoice_item_id} has been updated"}
+    )
