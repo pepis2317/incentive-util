@@ -63,6 +63,7 @@ class InvoiceOut(BaseModel):
     type: str
     customer_name: str
     status: str
+    paid: MoneyFloat
     undiscounted_total: MoneyFloat
     discounted_total: MoneyFloat
     created_at: datetime
@@ -101,9 +102,7 @@ class InvoiceItemOut(BaseModel):
     price_snapshot: MoneyFloat
     created_at: datetime
     updated_at: datetime | None = None
-    discounts: list[DiscountOut] = Field(
-        default=[], validation_alias="discount_snapshots"
-    )
+    discounts: list[DiscountOut] = Field(default=[], validation_alias="discounts")
 
 
 class InvoiceItemSnapshotOut(BaseModel):
