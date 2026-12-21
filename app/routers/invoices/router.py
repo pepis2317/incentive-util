@@ -11,6 +11,7 @@ from app.routers.invoices.edit_invoice import handle_edit_invoice
 from app.routers.invoices.edit_invoice_item import handle_edit_invoice_item
 from app.routers.invoices.get_invoice_detail import handle_get_invoice_detail
 from app.routers.invoices.list_invoices import handle_list_invoices
+from app.routers.invoices.list_unpaid_invoices import handle_list_unpaid_invoices
 from app.routers.invoices.schemas import (
     EditInvoiceAddItem,
     InvoiceAdd,
@@ -26,14 +27,29 @@ router = APIRouter(prefix="/invoices", tags=["invoices"])
 async def list_invoices(
     session: SessionDep,
     type: str,
-    invoice_code_query: str | None = None,
+    query: str | None = None,
     from_date: date | None = None,
     to_date: date | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 10,
 ):
     return await handle_list_invoices(
-        session, type, invoice_code_query, from_date, to_date, page, page_size
+        session, type, query, from_date, to_date, page, page_size
+    )
+
+
+@router.get("/unpaid")
+async def list_unpaid_invoices(
+    session: SessionDep,
+    type: str,
+    query: str | None = None,
+    from_date: date | None = None,
+    to_date: date | None = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 10,
+):
+    return await handle_list_unpaid_invoices(
+        session, type, query, from_date, to_date, page, page_size
     )
 
 

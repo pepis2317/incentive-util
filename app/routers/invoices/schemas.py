@@ -5,7 +5,6 @@ from typing import Annotated, ClassVar, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
-from app.models.models import InvoiceSnapshots
 from app.routers.customers.schemas import CustomerOut
 from app.routers.items.schemas import ItemOut
 

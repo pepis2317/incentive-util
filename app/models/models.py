@@ -13,6 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     cast,
     func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.schema import SchemaItem
@@ -99,6 +100,7 @@ class Invoices(Base):
     type: Mapped[str] = mapped_column(Text, nullable=False)
     invoice_code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     paid: Mapped[decimal.Decimal] = mapped_column(Numeric, nullable=False)
+    discounted_total: Mapped[decimal.Decimal] = mapped_column(Numeric, nullable=False)
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -132,6 +134,9 @@ class InvoiceSnapshots(Base):
     type: Mapped[str] = mapped_column(Text, nullable=False)
     invoice_code: Mapped[str] = mapped_column(Text, nullable=False)
     paid: Mapped[decimal.Decimal] = mapped_column(Numeric, nullable=False)
+    discounted_total: Mapped[decimal.Decimal] = mapped_column(
+        Numeric, nullable=False, default=decimal.Decimal(0), server_default=text("0")
+    )
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

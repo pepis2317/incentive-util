@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from fastapi import HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.orm import joinedload, selectinload
@@ -65,6 +67,32 @@ def check_overlapping_discounts(
             status_code=400,
             detail=f"discounts {sorted(overlap)} are both deleted and edited",
         )
+
+
+def calculate_undiscounted_total(invoice_items: list[InvoiceItems]):
+    total = 0
+    for item in invoice_items:
+        total += item.price_snapshot * item.quantity
+    return total
+
+
+def apply_discount(invoice_item: InvoiceItems):
+    discounts = invoice_item.discounts
+    discounted_price = invoice_item.price_snapshot
+    for discount in discounts:
+        if discount.type == "percentage":
+            discounted_price -= discounted_price * (discount.value / 100)
+        elif discount.type == "flat":
+            discounted_price -= discount.value
+    return discounted_price
+
+
+def calculate_discounted_total(invoice_items: list[InvoiceItems]):
+    total = Decimal(0)
+    for item in invoice_items:
+        discounted_price = apply_discount(item)
+        total += discounted_price * item.quantity
+    return total
 
 
 async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow):
@@ -137,7 +165,6 @@ async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow
     invoice_item.item_id = new_item_id
     invoice_item.price_snapshot = body.price_snapshot
     invoice_item.invoice.updated_at = func.now()
-
     discounts_by_id = {d.id: d for d in invoice_item.discounts}
     ids_to_delete = set(body.discounts_to_delete)
     _ = await session.execute(
@@ -177,6 +204,10 @@ async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow
 
     if discounts_to_insert:
         _ = await session.execute(insert(Discounts).values(discounts_to_insert))
+
+    invoice_item.invoice.discounted_total = calculate_discounted_total(
+        invoice_item.invoice.invoice_items
+    )
     await session.commit()
     return CreateOrEditInvoiceResponse.model_validate(
         {"success": f"transaction record {body.invoice_item_id} has been updated"}

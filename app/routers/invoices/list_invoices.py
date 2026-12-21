@@ -66,7 +66,7 @@ async def handle_list_invoices(
         .where(Invoices.type == type)
     )
     if query:
-        stmt = stmt.where(
+        stmt = stmt.join(Invoices.customer).where(
             or_(
                 Invoices.invoice_code.icontains(query, autoescape=True),
                 Customers.name.icontains(query, autoescape=True),

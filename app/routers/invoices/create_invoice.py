@@ -1,3 +1,4 @@
+from decimal import Decimal
 import secrets
 from datetime import UTC, datetime
 
@@ -91,6 +92,25 @@ def validate_discounts(items: list[InvoiceAddItem]):
             seen.add(key)
 
 
+def apply_discount(item: InvoiceAddItem):
+    discounts = item.discounts
+    discounted_price = item.price_snapshot
+    for discount in discounts:
+        if discount.discount_type == "percentage":
+            discounted_price -= discounted_price * (discount.discount_value / 100)
+        elif discount.discount_type == "flat":
+            discounted_price -= discount.discount_value
+    return discounted_price
+
+
+def calculate_discounted_total(items: list[InvoiceAddItem]):
+    total = Decimal(0)
+    for item in items:
+        discounted_price = apply_discount(item)
+        total += discounted_price * item.item_quantity
+    return total
+
+
 def make_invoice_code() -> str:
     date = datetime.now(UTC).strftime("%Y%m%d")
     suffix = secrets.token_hex(3).upper()
@@ -122,6 +142,7 @@ async def handle_create_invoice(
             invoice_code=body.invoice_code or make_invoice_code(),
             customer_id=body.customer_id,
             type=body.type,
+            discounted_total=calculate_discounted_total(body.items),
             paid=0,
         )
         .returning(Invoices.id)
@@ -194,5 +215,6 @@ async def handle_create_invoice(
                     detail=f"Not enough inventory for item {item.item_id}",
                 )
             stock_record.quantity -= item.item_quantity
+
     await session.commit()
     return CreateOrEditInvoiceResponse.model_validate({"success": "invoice created"})
