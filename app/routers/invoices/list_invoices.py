@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 from app.models.models import Customers, InvoiceItems, Invoices
 from app.routers.invoices.schemas import InvoiceListResponse
 from app.services.database import SessionDep
+from app.services.round_policy import round_nearest_int
 
 
 def calculate_undiscounted_total(invoice_items: list[InvoiceItems]):
@@ -30,7 +31,7 @@ def apply_discount(invoice_item: InvoiceItems):
 
 
 def calculate_discounted_total(invoice_items: list[InvoiceItems]):
-    total = 0
+    total = Decimal(0)
     for item in invoice_items:
         discounted_price = apply_discount(item)
         total += discounted_price * item.quantity
@@ -39,7 +40,7 @@ def calculate_discounted_total(invoice_items: list[InvoiceItems]):
 
 def determine_status(paid: Decimal, invoice_items: list[InvoiceItems]):
     total = calculate_discounted_total(invoice_items)
-    if total == paid:
+    if round_nearest_int(paid) >= round_nearest_int(total):
         return "Paid"
     return "Unpaid"
 
@@ -94,6 +95,7 @@ async def handle_list_invoices(
             "type": row.type,
             "customer_name": row.customer.name,
             "status": determine_status(row.paid, row.invoice_items),
+            "paid": row.paid,
             "undiscounted_total": calculate_undiscounted_total(row.invoice_items),
             "discounted_total": calculate_discounted_total(row.invoice_items),
             "created_at": row.created_at,

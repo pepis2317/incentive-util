@@ -14,6 +14,7 @@ from app.routers.invoices.schemas import (
     InvoiceEdit,
 )
 from app.services.database import SessionDep
+from app.services.round_policy import round_nearest_int
 from app.services.update_invoice_snapshot import handle_update_invoice_snapshot
 
 
@@ -29,7 +30,7 @@ def apply_discount(invoice_item: InvoiceItems):
 
 
 def calculate_discounted_total(invoice_items: list[InvoiceItems]):
-    total = 0
+    total = Decimal(0)
     for item in invoice_items:
         discounted_price = apply_discount(item)
         total += discounted_price * item.quantity
@@ -52,7 +53,7 @@ async def get_invoice(session: SessionDep, id: int):
 
 def check_amount(paid: Decimal, items: list[InvoiceItems]):
     amount = calculate_discounted_total(items)
-    if paid > amount:
+    if round_nearest_int(paid) > round_nearest_int(amount):
         raise HTTPException(
             status_code=400,
             detail=f"Unable to pay more than total amount of {amount}",

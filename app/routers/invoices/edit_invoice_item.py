@@ -1,6 +1,6 @@
 from fastapi import HTTPException
 from sqlalchemy import delete, select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.sql import func, insert
 
 from app.models.models import Discounts, InvoiceItems, Invoices, Items, Stock
@@ -18,8 +18,10 @@ async def get_invoice_item(session: SessionDep, id: int):
         InvoiceItems,
         id,
         options=[
-            selectinload(InvoiceItems.invoice).selectinload(Invoices.invoice_items),
-            selectinload(InvoiceItems.discounts),
+            joinedload(InvoiceItems.invoice)
+            .selectinload(Invoices.invoice_items)
+            .selectinload(InvoiceItems.discounts),  # added
+            joinedload(InvoiceItems.discounts),
         ],
     )
     if invoice_item is None:
@@ -143,10 +145,6 @@ async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow
         .where(Discounts.id.in_(ids_to_delete))
         .where(Discounts.invoice_item_id == invoice_item.id)
     )
-
-    for discount_id in set(body.discounts_to_delete):
-        discount = discounts_by_id.pop(discount_id)
-        await session.delete(discount)
 
     await session.flush()
 
