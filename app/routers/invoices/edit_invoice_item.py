@@ -22,7 +22,7 @@ async def get_invoice_item(session: SessionDep, id: int):
         options=[
             joinedload(InvoiceItems.invoice)
             .selectinload(Invoices.invoice_items)
-            .selectinload(InvoiceItems.discounts),  # added
+            .selectinload(InvoiceItems.discounts),
             joinedload(InvoiceItems.discounts),
         ],
     )
@@ -95,9 +95,24 @@ def calculate_discounted_total(invoice_items: list[InvoiceItems]):
     return total
 
 
+def check_duplicate_items(invoice_items: list[InvoiceItems], item_id: str):
+    invoice_item_ids = {invoice_item.item_id for invoice_item in invoice_items}
+    if item_id in invoice_item_ids:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invoice already has item {item_id}",
+        )
+
+
 async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow):
     invoice_item = await get_invoice_item(session, body.invoice_item_id)
     await check_item_exists(session, body.item_id)
+    other_invoice_items = [
+        item
+        for item in invoice_item.invoice.invoice_items
+        if item.id != body.invoice_item_id
+    ]
+    check_duplicate_items(other_invoice_items, body.item_id)
 
     check_missing_discounts(
         invoice_item.discounts, body.discounts_to_delete, body.discounts
@@ -181,8 +196,11 @@ async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow
         discount.value = row.discount_value
         discount.updated_at = func.now()
 
-    sorted_discounts = sorted(discounts_by_id.values(), key=lambda d: d.step)
-    for new_step, discount in enumerate(sorted_discounts, start=1):
+    remaining = sorted(
+        (d for d in discounts_by_id.values() if d.id not in ids_to_delete),
+        key=lambda d: d.step,
+    )
+    for new_step, discount in enumerate(remaining, start=1):
         discount.step = new_step
 
     latest_step_result = await session.execute(
@@ -204,6 +222,9 @@ async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow
 
     if discounts_to_insert:
         _ = await session.execute(insert(Discounts).values(discounts_to_insert))
+
+    await session.flush()
+    await session.refresh(invoice_item, ["discounts"])
 
     invoice_item.invoice.discounted_total = calculate_discounted_total(
         invoice_item.invoice.invoice_items

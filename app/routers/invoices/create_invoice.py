@@ -1,6 +1,6 @@
-from decimal import Decimal
 import secrets
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import insert, select
