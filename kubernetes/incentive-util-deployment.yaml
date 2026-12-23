@@ -36,6 +36,11 @@ spec:
                   key: POSTGRES_DB
             - name: DATABASE_URL
               value: postgresql+psycopg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres-cluster-rw.postgres-db.svc.cluster.local:5432/$(POSTGRES_DB)
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: incentive-util-secrets
+                  key:REDIS_URL
 ---
 apiVersion: v1
 kind: Service
