@@ -40,7 +40,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: incentive-util-secrets
-                  key:REDIS_URL
+                  key: REDIS_URL
 ---
 apiVersion: v1
 kind: Service
