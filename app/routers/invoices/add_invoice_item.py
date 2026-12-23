@@ -15,6 +15,7 @@ from app.routers.invoices.schemas import (
     EditInvoiceAddItem,
     ItemDiscount,
 )
+from app.services.cache_service import increment_async
 from app.services.database import SessionDep
 from app.services.update_invoice_snapshot import handle_update_invoice_snapshot
 
@@ -161,6 +162,8 @@ async def handle_add_invoice_item(
     invoice.updated_at = func.now()
     await session.commit()
 
+    _ = await increment_async("invoices:version")
+    _ = await increment_async("stock:version")
     return CreateOrEditInvoiceResponse.model_validate(
         {"success": f"added new record for invoice {body.invoice_id}"}
     )

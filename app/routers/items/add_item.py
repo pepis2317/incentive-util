@@ -3,6 +3,7 @@ from sqlalchemy import select
 
 from app.models.models import Items
 from app.routers.items.schemas import AddOrEditItemResponse, ItemAddOrEdit
+from app.services.cache_service import increment_async
 from app.services.database import SessionDep
 
 
@@ -27,6 +28,7 @@ async def handle_add_item(
         )
     )
     await session.commit()
+    _ = await increment_async("items:version")
     return AddOrEditItemResponse.model_validate(
         {"success": f"added new item {body.id}"}
     )

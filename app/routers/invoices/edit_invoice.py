@@ -13,6 +13,7 @@ from app.routers.invoices.schemas import (
     CreateOrEditInvoiceResponse,
     InvoiceEdit,
 )
+from app.services.cache_service import increment_async
 from app.services.database import SessionDep
 from app.services.round_policy import round_nearest_int
 from app.services.update_invoice_snapshot import handle_update_invoice_snapshot
@@ -107,6 +108,7 @@ async def handle_edit_invoice(
     invoice.paid = body.paid
     await session.commit()
 
+    _ = await increment_async("invoices:version")
     return CreateOrEditInvoiceResponse.model_validate(
         {"success": f"invoice {body.id} has been updated"}
     )

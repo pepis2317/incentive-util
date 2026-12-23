@@ -8,6 +8,8 @@ from sqlalchemy.orm import selectinload
 
 from app.models.models import Customers, InvoiceItems, Invoices
 from app.routers.invoices.schemas import InvoiceListResponse
+from app.services.cache_keys import list_invoices_key
+from app.services.cache_service import get_async, set_async
 from app.services.database import SessionDep
 from app.services.round_policy import round_nearest_int
 
@@ -54,6 +56,15 @@ async def handle_list_invoices(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 10,
 ) -> InvoiceListResponse:
+    version = await get_async("invoices:version", type_=int) or 0
+    key = f"v{version}:" + list_invoices_key(
+        type, query, from_date, to_date, page, page_size
+    )
+    cached = await get_async(key, type_=InvoiceListResponse)
+
+    if cached:
+        return cached
+
     stmt = (
         select(Invoices)
         .options(
@@ -103,6 +114,9 @@ async def handle_list_invoices(
         }
         for row in rows
     ]
-    return InvoiceListResponse.model_validate(
+
+    response = InvoiceListResponse.model_validate(
         {"invoices": invoices, "total": total, "page": page}
     )
+    await set_async(key, response, timedelta(minutes=5))
+    return response

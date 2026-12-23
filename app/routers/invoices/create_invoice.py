@@ -12,6 +12,7 @@ from app.routers.invoices.schemas import (
     InvoiceAddItem,
     StockRow,
 )
+from app.services.cache_service import increment_async
 from app.services.database import SessionDep
 
 
@@ -217,4 +218,6 @@ async def handle_create_invoice(
             stock_record.quantity -= item.item_quantity
 
     await session.commit()
+    _ = await increment_async("invoices:version")
+    _ = await increment_async("stock:version")
     return CreateOrEditInvoiceResponse.model_validate({"success": "invoice created"})

@@ -3,6 +3,7 @@ from sqlalchemy import select
 
 from app.models.models import Items
 from app.routers.items.schemas import AddOrEditItemResponse, ItemAddOrEdit
+from app.services.cache_service import increment_async
 from app.services.database import SessionDep
 
 
@@ -19,6 +20,7 @@ async def handle_edit_item(
     item.base_price = body.base_price
     item.sell_price = body.sell_price
     await session.commit()
+    _ = await increment_async("items:version")
     return AddOrEditItemResponse.model_validate(
         {"success": f"item {body.id} has been updated"}
     )

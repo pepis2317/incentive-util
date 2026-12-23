@@ -11,6 +11,7 @@ from app.routers.invoices.schemas import (
     DiscountEditRow,
     InvoiceItemEditRow,
 )
+from app.services.cache_service import increment_async
 from app.services.database import SessionDep
 from app.services.update_invoice_snapshot import handle_update_invoice_snapshot
 
@@ -230,6 +231,9 @@ async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow
         invoice_item.invoice.invoice_items
     )
     await session.commit()
+
+    _ = await increment_async("invoices:version")
+    _ = await increment_async("stock:version")
     return CreateOrEditInvoiceResponse.model_validate(
         {"success": f"transaction record {body.invoice_item_id} has been updated"}
     )

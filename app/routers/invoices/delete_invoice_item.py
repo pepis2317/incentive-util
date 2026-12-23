@@ -4,6 +4,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.models import InvoiceItems, Invoices, Stock
 from app.routers.invoices.schemas import CreateOrEditInvoiceResponse
+from app.services.cache_service import increment_async
 from app.services.database import SessionDep
 from app.services.update_invoice_snapshot import handle_update_invoice_snapshot
 
@@ -49,6 +50,8 @@ async def handle_delete_invoice_item(
     await session.delete(invoice_item)
     await session.commit()
 
+    _ = await increment_async("invoices:version")
+    _ = await increment_async("stock:version")
     return CreateOrEditInvoiceResponse.model_validate(
         {"success": f"transaction record {invoice_item.id} has been deleted"}
     )
