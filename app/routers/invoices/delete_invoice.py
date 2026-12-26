@@ -2,7 +2,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql import select
 
-from app.models.models import Invoices, Stock
+from app.models.models import Invoice, Stock
 from app.routers.invoices.schemas import CreateOrEditInvoiceResponse
 from app.services.cache_service import increment_async
 from app.services.database import SessionDep
@@ -12,7 +12,7 @@ async def handle_delete_invoice(
     session: SessionDep, id: int
 ) -> CreateOrEditInvoiceResponse:
     invoice = await session.get(
-        Invoices, id, options=[selectinload(Invoices.invoice_items)]
+        Invoice, id, options=[selectinload(Invoice.invoice_items)]
     )
 
     if invoice is None:

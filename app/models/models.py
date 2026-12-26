@@ -33,7 +33,7 @@ class Base(DeclarativeBase):
     )
 
 
-class Customers(Base):
+class Customer(Base):
     __tablename__: str = "customers"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -44,15 +44,13 @@ class Customers(Base):
     updated_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True), onupdate=func.now()
     )
-    invoices: Mapped[list[Invoices]] = relationship(
-        "Invoices", back_populates="customer"
-    )
-    invoice_snapshots: Mapped[list[InvoiceSnapshots]] = relationship(
-        "InvoiceSnapshots", back_populates="customer"
+    invoices: Mapped[list[Invoice]] = relationship("Invoice", back_populates="customer")
+    invoice_snapshots: Mapped[list[InvoiceSnapshot]] = relationship(
+        "InvoiceSnapshot", back_populates="customer"
     )
 
 
-class Items(Base):
+class Item(Base):
     __tablename__: str = "items"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -68,11 +66,11 @@ class Items(Base):
     updated_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True), onupdate=func.now()
     )
-    invoice_items: Mapped[list[InvoiceItems]] = relationship(
-        "InvoiceItems", back_populates="item"
+    invoice_items: Mapped[list[InvoiceItem]] = relationship(
+        "InvoiceItem", back_populates="item"
     )
-    invoice_item_snapshots: Mapped[list[InvoiceItemSnapshots]] = relationship(
-        "InvoiceItemSnapshots", back_populates="item"
+    invoice_item_snapshots: Mapped[list[InvoiceItemSnapshot]] = relationship(
+        "InvoiceItemSnapshot", back_populates="item"
     )
     stock: Mapped[list[Stock]] = relationship("Stock", back_populates="item")
 
@@ -89,10 +87,10 @@ class Stock(Base):
     updated_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True), onupdate=func.now()
     )
-    item: Mapped[Items] = relationship("Items", back_populates="stock")
+    item: Mapped[Item] = relationship("Item", back_populates="stock")
 
 
-class Invoices(Base):
+class Invoice(Base):
     __tablename__: str = "invoices"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -108,22 +106,22 @@ class Invoices(Base):
         DateTime(timezone=True), onupdate=func.now()
     )
 
-    customer: Mapped[Customers] = relationship("Customers", back_populates="invoices")
-    invoice_snapshots: Mapped[list[InvoiceSnapshots]] = relationship(
-        "InvoiceSnapshots",
+    customer: Mapped[Customer] = relationship("Customer", back_populates="invoices")
+    invoice_snapshots: Mapped[list[InvoiceSnapshot]] = relationship(
+        "InvoiceSnapshot",
         cascade="all, delete-orphan",
         passive_deletes=True,
         back_populates="invoice",
     )
-    invoice_items: Mapped[list[InvoiceItems]] = relationship(
-        "InvoiceItems",
+    invoice_items: Mapped[list[InvoiceItem]] = relationship(
+        "InvoiceItem",
         cascade="all, delete-orphan",
         passive_deletes=True,
         back_populates="invoice",
     )
 
 
-class InvoiceSnapshots(Base):
+class InvoiceSnapshot(Base):
     __tablename__: str = "invoice_snapshots"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -140,21 +138,21 @@ class InvoiceSnapshots(Base):
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
-    customer: Mapped[Customers] = relationship(
-        "Customers", back_populates="invoice_snapshots"
+    customer: Mapped[Customer] = relationship(
+        "Customer", back_populates="invoice_snapshots"
     )
-    invoice: Mapped[Invoices] = relationship(
-        "Invoices", back_populates="invoice_snapshots"
+    invoice: Mapped[Invoice] = relationship(
+        "Invoice", back_populates="invoice_snapshots"
     )
-    invoice_item_snapshots: Mapped[list[InvoiceItemSnapshots]] = relationship(
-        "InvoiceItemSnapshots",
+    invoice_item_snapshots: Mapped[list[InvoiceItemSnapshot]] = relationship(
+        "InvoiceItemSnapshot",
         cascade="all, delete-orphan",
         passive_deletes=True,
         back_populates="invoice_snapshot",
     )
 
 
-class InvoiceItems(Base):
+class InvoiceItem(Base):
     __tablename__: str = "invoice_items"
     __table_args__: tuple[SchemaItem, ...] = (
         UniqueConstraint("invoice_id", "item_id"),
@@ -173,17 +171,17 @@ class InvoiceItems(Base):
     updated_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True), onupdate=func.now()
     )
-    invoice: Mapped[Invoices] = relationship("Invoices", back_populates="invoice_items")
-    item: Mapped[Items] = relationship("Items", back_populates="invoice_items")
-    discounts: Mapped[list[Discounts]] = relationship(
-        "Discounts",
+    invoice: Mapped[Invoice] = relationship("Invoice", back_populates="invoice_items")
+    item: Mapped[Item] = relationship("Item", back_populates="invoice_items")
+    discounts: Mapped[list[Discount]] = relationship(
+        "Discount",
         cascade="all, delete-orphan",
         passive_deletes=True,
         back_populates="invoice_item",
     )
 
 
-class Discounts(Base):
+class Discount(Base):
     __tablename__: str = "discounts"
     __table_args__: tuple[SchemaItem, ...] = (
         UniqueConstraint("invoice_item_id", "step"),
@@ -202,12 +200,12 @@ class Discounts(Base):
     updated_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True), onupdate=func.now()
     )
-    invoice_item: Mapped[InvoiceItems] = relationship(
-        "InvoiceItems", back_populates="discounts"
+    invoice_item: Mapped[InvoiceItem] = relationship(
+        "InvoiceItem", back_populates="discounts"
     )
 
 
-class InvoiceItemSnapshots(Base):
+class InvoiceItemSnapshot(Base):
     __tablename__: str = "invoice_item_snapshots"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -220,19 +218,19 @@ class InvoiceItemSnapshots(Base):
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
-    invoice_snapshot: Mapped[InvoiceSnapshots] = relationship(
-        "InvoiceSnapshots", back_populates="invoice_item_snapshots"
+    invoice_snapshot: Mapped[InvoiceSnapshot] = relationship(
+        "InvoiceSnapshot", back_populates="invoice_item_snapshots"
     )
-    item: Mapped[Items] = relationship("Items", back_populates="invoice_item_snapshots")
-    discount_snapshots: Mapped[list[DiscountSnapshots]] = relationship(
-        "DiscountSnapshots",
+    item: Mapped[Item] = relationship("Item", back_populates="invoice_item_snapshots")
+    discount_snapshots: Mapped[list[DiscountSnapshot]] = relationship(
+        "DiscountSnapshot",
         cascade="all, delete-orphan",
         passive_deletes=True,
         back_populates="invoice_item_snapshot",
     )
 
 
-class DiscountSnapshots(Base):
+class DiscountSnapshot(Base):
     __tablename__: str = "discount_snapshots"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -247,6 +245,6 @@ class DiscountSnapshots(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
-    invoice_item_snapshot: Mapped[InvoiceItemSnapshots] = relationship(
-        "InvoiceItemSnapshots", back_populates="discount_snapshots"
+    invoice_item_snapshot: Mapped[InvoiceItemSnapshot] = relationship(
+        "InvoiceItemSnapshot", back_populates="discount_snapshots"
     )

@@ -4,10 +4,10 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.sql import insert
 
 from app.models.models import (
-    Discounts,
-    InvoiceItems,
-    Invoices,
-    Items,
+    Discount,
+    Invoice,
+    InvoiceItem,
+    Item,
     Stock,
 )
 from app.routers.invoices.schemas import (
@@ -22,10 +22,10 @@ from app.services.update_invoice_snapshot import handle_update_invoice_snapshot
 
 async def get_invoice(session: SessionDep, id: int):
     invoice = await session.get(
-        Invoices,
+        Invoice,
         id,
         options=[
-            selectinload(Invoices.invoice_items).selectinload(InvoiceItems.discounts)
+            selectinload(Invoice.invoice_items).selectinload(InvoiceItem.discounts)
         ],
     )
 
@@ -34,7 +34,7 @@ async def get_invoice(session: SessionDep, id: int):
     return invoice
 
 
-def check_duplicate_items(invoice_items: list[InvoiceItems], item_id: str):
+def check_duplicate_items(invoice_items: list[InvoiceItem], item_id: str):
     invoice_item_ids = {invoice_item.item_id for invoice_item in invoice_items}
     if item_id in invoice_item_ids:
         raise HTTPException(
@@ -44,7 +44,7 @@ def check_duplicate_items(invoice_items: list[InvoiceItems], item_id: str):
 
 
 async def check_item_exists(session: SessionDep, item_id: str):
-    item_exists_result = await session.execute(select(Items).where(Items.id == item_id))
+    item_exists_result = await session.execute(select(Item).where(Item.id == item_id))
     item_exists = item_exists_result.scalar_one_or_none()
 
     if item_exists == None:
@@ -136,14 +136,14 @@ async def handle_add_invoice_item(
     await handle_update_invoice_snapshot(session, invoice)
 
     invoice_item_id_result = await session.execute(
-        insert(InvoiceItems)
+        insert(InvoiceItem)
         .values(
             invoice_id=body.invoice_id,
             item_id=body.item_id,
             quantity=body.quantity,
             price_snapshot=body.price_snapshot,
         )
-        .returning(InvoiceItems.id)
+        .returning(InvoiceItem.id)
     )
     invoice_item_id = invoice_item_id_result.scalar_one()
 
@@ -158,7 +158,7 @@ async def handle_add_invoice_item(
     ]
 
     if discounts_to_insert:
-        _ = await session.execute(insert(Discounts).values(discounts_to_insert))
+        _ = await session.execute(insert(Discount).values(discounts_to_insert))
     invoice.updated_at = func.now()
     await session.commit()
 

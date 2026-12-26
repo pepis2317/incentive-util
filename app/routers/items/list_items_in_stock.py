@@ -5,7 +5,7 @@ from fastapi import Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import contains_eager
 
-from app.models.models import Items, Stock
+from app.models.models import Item, Stock
 from app.routers.items.schemas import ItemStockResponse
 from app.services.cache_keys import list_items_in_stock_key, list_items_key
 from app.services.cache_service import get_async, set_async
@@ -32,15 +32,15 @@ async def handle_list_item_in_stock(
     if item_query:
         stmt = stmt.where(
             or_(
-                Items.id.icontains(item_query, autoescape=True),
-                Items.name.icontains(item_query, autoescape=True),
+                Item.id.icontains(item_query, autoescape=True),
+                Item.name.icontains(item_query, autoescape=True),
             )
         )
 
     total = await session.scalar(select(func.count()).select_from(stmt.subquery()))
 
     result = await session.scalars(
-        stmt.order_by(Items.created_at.desc(), Items.id)
+        stmt.order_by(Item.created_at.desc(), Item.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
     )

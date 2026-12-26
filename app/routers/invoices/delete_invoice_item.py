@@ -2,7 +2,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app.models.models import InvoiceItems, Invoices, Stock
+from app.models.models import Invoice, InvoiceItem, Stock
 from app.routers.invoices.schemas import CreateOrEditInvoiceResponse
 from app.services.cache_service import increment_async
 from app.services.database import SessionDep
@@ -11,11 +11,9 @@ from app.services.update_invoice_snapshot import handle_update_invoice_snapshot
 
 async def get_invoice_item(session: SessionDep, id: int):
     invoice_item = await session.get(
-        InvoiceItems,
+        InvoiceItem,
         id,
-        options=[
-            selectinload(InvoiceItems.invoice).selectinload(Invoices.invoice_items)
-        ],
+        options=[selectinload(InvoiceItem.invoice).selectinload(Invoice.invoice_items)],
     )
 
     if invoice_item is None:

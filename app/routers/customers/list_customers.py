@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import Query
 from sqlalchemy import func, or_, select
 
-from app.models.models import Customers
+from app.models.models import Customer
 from app.routers.customers.schemas import CustomerListResponse
 from app.services.cache_keys import list_customers_key
 from app.services.cache_service import get_async, set_async
@@ -24,19 +24,19 @@ async def handle_list_customers(
     if cached:
         return cached
 
-    stmt = select(Customers)
+    stmt = select(Customer)
     if customer_query:
         stmt = stmt.where(
             or_(
-                Customers.id.icontains(customer_query, autoescape=True),
-                Customers.name.icontains(customer_query, autoescape=True),
+                Customer.id.icontains(customer_query, autoescape=True),
+                Customer.name.icontains(customer_query, autoescape=True),
             )
         )
 
     total = await session.scalar(select(func.count()).select_from(stmt.subquery()))
 
     result = await session.scalars(
-        stmt.order_by(Customers.created_at.desc(), Customers.id)
+        stmt.order_by(Customer.created_at.desc(), Customer.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
     )

@@ -1,7 +1,7 @@
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.models.models import Items
+from app.models.models import Item
 from app.routers.items.schemas import AddOrEditItemResponse, ItemAddOrEdit
 from app.services.cache_service import increment_async
 from app.services.database import SessionDep
@@ -10,14 +10,14 @@ from app.services.database import SessionDep
 async def handle_add_item(
     session: SessionDep, body: ItemAddOrEdit
 ) -> AddOrEditItemResponse:
-    result = await session.execute(select(Items).where(Items.id == body.id))
+    result = await session.execute(select(Item).where(Item.id == body.id))
     existing = result.scalar_one_or_none()
 
     if existing:
         raise HTTPException(status_code=400, detail=f"Items with id {body.id} exists")
 
     session.add(
-        Items(
+        Item(
             id=body.id,
             name=body.name,
             type=body.type,

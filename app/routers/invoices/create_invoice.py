@@ -5,7 +5,7 @@ from decimal import Decimal
 from fastapi import HTTPException
 from sqlalchemy import insert, select
 
-from app.models.models import Customers, Discounts, InvoiceItems, Invoices, Items, Stock
+from app.models.models import Customer, Discount, Invoice, InvoiceItem, Item, Stock
 from app.routers.invoices.schemas import (
     CreateOrEditInvoiceResponse,
     InvoiceAdd,
@@ -18,7 +18,7 @@ from app.services.database import SessionDep
 
 async def check_existing_invoice_code(session: SessionDep, invoice_code: str | None):
     existing_result = await session.execute(
-        select(Invoices).where(Invoices.invoice_code == invoice_code)
+        select(Invoice).where(Invoice.invoice_code == invoice_code)
     )
     existing = existing_result.scalar_one_or_none()
     if existing:
@@ -39,7 +39,7 @@ def check_duplicate_item_id(items: list[InvoiceAddItem]):
 
 async def check_customer_exists(session: SessionDep, customer_id: str):
     customer_exists_result = await session.execute(
-        select(Customers).where(Customers.id == customer_id)
+        select(Customer).where(Customer.id == customer_id)
     )
     customer_exists = customer_exists_result.scalar_one_or_none()
 
@@ -53,7 +53,7 @@ async def check_customer_exists(session: SessionDep, customer_id: str):
 async def check_missing_items(session: SessionDep, items: list[InvoiceAddItem]):
     item_ids = {entry.item_id for entry in items}
     item_ids_result = await session.execute(
-        select(Items.id).where(Items.id.in_(item_ids))
+        select(Item.id).where(Item.id.in_(item_ids))
     )
     found_ids = set(item_ids_result.scalars().all())
     missing = item_ids - found_ids
@@ -138,7 +138,7 @@ async def handle_create_invoice(
         )
 
     invoice_id_result = await session.execute(
-        insert(Invoices)
+        insert(Invoice)
         .values(
             invoice_code=body.invoice_code or make_invoice_code(),
             customer_id=body.customer_id,
@@ -146,7 +146,7 @@ async def handle_create_invoice(
             discounted_total=calculate_discounted_total(body.items),
             paid=0,
         )
-        .returning(Invoices.id)
+        .returning(Invoice.id)
     )
 
     invoice_id = invoice_id_result.scalar_one()
@@ -162,9 +162,9 @@ async def handle_create_invoice(
     ]
 
     invoice_item_ids_result = await session.execute(
-        insert(InvoiceItems)
+        insert(InvoiceItem)
         .values(invoice_items_to_insert)
-        .returning(InvoiceItems.id, InvoiceItems.item_id)
+        .returning(InvoiceItem.id, InvoiceItem.item_id)
     )
 
     item_to_invoice_item_id: dict[str, int] = {
@@ -184,7 +184,7 @@ async def handle_create_invoice(
     ]
 
     if discounts_to_insert:
-        _ = await session.execute(insert(Discounts), discounts_to_insert)
+        _ = await session.execute(insert(Discount), discounts_to_insert)
 
     item_ids = {i.item_id for i in body.items}
     stock_result = await session.execute(

@@ -6,7 +6,7 @@ from fastapi import Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
-from app.models.models import Customers, InvoiceItems, Invoices
+from app.models.models import Customer, Invoice, InvoiceItem
 from app.routers.invoices.schemas import InvoiceListResponse
 from app.services.cache_keys import list_invoices_key
 from app.services.cache_service import get_async, set_async
@@ -14,14 +14,14 @@ from app.services.database import SessionDep
 from app.services.round_policy import round_nearest_int
 
 
-def calculate_undiscounted_total(invoice_items: list[InvoiceItems]):
+def calculate_undiscounted_total(invoice_items: list[InvoiceItem]):
     total = 0
     for item in invoice_items:
         total += item.price_snapshot * item.quantity
     return total
 
 
-def apply_discount(invoice_item: InvoiceItems):
+def apply_discount(invoice_item: InvoiceItem):
     discounts = invoice_item.discounts
     discounted_price = invoice_item.price_snapshot
     for discount in discounts:
@@ -32,7 +32,7 @@ def apply_discount(invoice_item: InvoiceItems):
     return discounted_price
 
 
-def calculate_discounted_total(invoice_items: list[InvoiceItems]):
+def calculate_discounted_total(invoice_items: list[InvoiceItem]):
     total = Decimal(0)
     for item in invoice_items:
         discounted_price = apply_discount(item)
@@ -40,7 +40,7 @@ def calculate_discounted_total(invoice_items: list[InvoiceItems]):
     return total
 
 
-def determine_status(paid: Decimal, invoice_items: list[InvoiceItems]):
+def determine_status(paid: Decimal, invoice_items: list[InvoiceItem]):
     total = calculate_discounted_total(invoice_items)
     if round_nearest_int(paid) >= round_nearest_int(total):
         return "Paid"
@@ -66,34 +66,34 @@ async def handle_list_invoices(
         return cached
 
     stmt = (
-        select(Invoices)
+        select(Invoice)
         .options(
-            selectinload(Invoices.invoice_items).options(
-                selectinload(InvoiceItems.item),
-                selectinload(InvoiceItems.discounts),
+            selectinload(Invoice.invoice_items).options(
+                selectinload(InvoiceItem.item),
+                selectinload(InvoiceItem.discounts),
             ),
-            selectinload(Invoices.customer),
+            selectinload(Invoice.customer),
         )
-        .where(Invoices.type == type)
+        .where(Invoice.type == type)
     )
     if query:
-        stmt = stmt.join(Invoices.customer).where(
+        stmt = stmt.join(Invoice.customer).where(
             or_(
-                Invoices.invoice_code.icontains(query, autoescape=True),
-                Customers.name.icontains(query, autoescape=True),
+                Invoice.invoice_code.icontains(query, autoescape=True),
+                Customer.name.icontains(query, autoescape=True),
             )
         )
 
     if from_date:
-        stmt = stmt.where(Invoices.created_at >= from_date)
+        stmt = stmt.where(Invoice.created_at >= from_date)
 
     if to_date:
-        stmt = stmt.where(Invoices.created_at < to_date + timedelta(days=1))
+        stmt = stmt.where(Invoice.created_at < to_date + timedelta(days=1))
 
     total = await session.scalar(select(func.count()).select_from(stmt.subquery()))
 
     result = await session.scalars(
-        stmt.order_by(Invoices.created_at.desc(), Invoices.id)
+        stmt.order_by(Invoice.created_at.desc(), Invoice.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
     )

@@ -6,20 +6,19 @@ from typing import Any, TypedDict, cast
 
 import pytest
 import pytest_asyncio
-from fastapi.testclient import TestClient
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import selectinload
 
 from app.models.models import (
-    Customers,
-    Discounts,
-    InvoiceItemSnapshots,
-    InvoiceItems,
-    Invoices,
-    InvoiceSnapshots,
-    Items,
+    Customer,
+    Discount,
+    Invoice,
+    InvoiceItem,
+    InvoiceItemSnapshot,
+    InvoiceSnapshot,
+    Item,
     Stock,
 )
 from app.routers.invoices.schemas import DiscountEditRow, InvoiceAddItem
@@ -29,7 +28,7 @@ ITEMS = ("ITEM-A", "ITEM-B", "ITEM-C")
 
 
 def make_item(item_id: str):
-    return Items(
+    return Item(
         id=item_id,
         name=f"Item {item_id}",
         type="general",
@@ -55,22 +54,22 @@ class EditResponse(TypedDict, total=False):
 
 @dataclass
 class Seed:
-    record_a: InvoiceItems
-    record_b: InvoiceItems
-    item_c: Items
-    disc_a1: Discounts
-    disc_a2: Discounts
-    disc_b1: Discounts
+    record_a: InvoiceItem
+    record_b: InvoiceItem
+    item_c: Item
+    disc_a1: Discount
+    disc_a2: Discount
+    disc_b1: Discount
 
 
 @pytest_asyncio.fixture
 async def seed(session: AsyncSession):
-    customer = Customers(id="CUST-1", name="Test Customer")
+    customer = Customer(id="CUST-1", name="Test Customer")
     item_a = make_item("ITEM-A")
     item_b = make_item("ITEM-B")
     item_c = make_item("ITEM-C")
 
-    invoice = Invoices(
+    invoice = Invoice(
         id=1,
         customer=customer,
         type="sell_in",
@@ -79,14 +78,14 @@ async def seed(session: AsyncSession):
         discounted_total=72500,
     )
 
-    record_a = InvoiceItems(
+    record_a = InvoiceItem(
         invoice=invoice,
         invoice_id=1,
         item=item_a,
         quantity=1,
         price_snapshot=Decimal(50000),
     )
-    record_b = InvoiceItems(
+    record_b = InvoiceItem(
         invoice=invoice,
         invoice_id=1,
         item=item_b,
@@ -94,11 +93,9 @@ async def seed(session: AsyncSession):
         price_snapshot=Decimal(30000),
     )
 
-    disc_a1 = Discounts(
-        invoice_item=record_a, step=1, type="percent", value=Decimal(10)
-    )
-    disc_a2 = Discounts(invoice_item=record_a, step=2, type="flat", value=Decimal(1000))
-    disc_b1 = Discounts(invoice_item=record_b, step=1, type="percent", value=Decimal(5))
+    disc_a1 = Discount(invoice_item=record_a, step=1, type="percent", value=Decimal(10))
+    disc_a2 = Discount(invoice_item=record_a, step=2, type="flat", value=Decimal(1000))
+    disc_b1 = Discount(invoice_item=record_b, step=1, type="percent", value=Decimal(5))
 
     session.add_all([invoice, item_c, disc_a1, disc_a2, disc_b1])
     session.add_all(
@@ -146,9 +143,9 @@ async def make_record(session: AsyncSession):
         invoice_type: str,
         quantity: int,
         stock: dict[str, int],
-        discounts: list[Discounts] | None = None,
-    ) -> InvoiceItems:
-        customer = Customers(id="CUST-1", name="Test Customer")
+        discounts: list[Discount] | None = None,
+    ) -> InvoiceItem:
+        customer = Customer(id="CUST-1", name="Test Customer")
         items = {i: make_item(i) for i in ITEMS}
         price = Decimal(50000)
         line: Any = SimpleNamespace(
@@ -157,14 +154,14 @@ async def make_record(session: AsyncSession):
             discounts=discounts or [],
         )
         discounted_total = calculate_discounted_total([line])
-        invoice = Invoices(
+        invoice = Invoice(
             customer=customer,
             type=invoice_type,
             invoice_code="TX-1",
             paid=0,
             discounted_total=discounted_total,
         )
-        record = InvoiceItems(
+        record = InvoiceItem(
             invoice=invoice,
             item=items["ITEM-A"],
             quantity=quantity,
@@ -184,7 +181,7 @@ async def stock(session: AsyncSession) -> dict[str, int]:
     return {item_id: quantity for item_id, quantity in rows}
 
 
-def payload(record: InvoiceItems, **overrides: Any):
+def payload(record: InvoiceItem, **overrides: Any):
     data: dict[str, int | str | list[Any]] = {
         "invoice_item_id": record.id,
         "price_snapshot": "50000",
@@ -221,11 +218,11 @@ async def test_returns_404_when_record_missing(client: AsyncClient):
 async def test_returns_400_for_unknown_invoice_type(
     client: AsyncClient, session: AsyncSession
 ):
-    customer = Customers(id="CUST-1", name="customer")
+    customer = Customer(id="CUST-1", name="customer")
     session.add(customer)
     await session.commit()
 
-    item = Items(
+    item = Item(
         id="1",
         name="1",
         type="1",
@@ -237,7 +234,7 @@ async def test_returns_400_for_unknown_invoice_type(
     session.add(item)
     await session.commit()
 
-    invoice = Invoices(
+    invoice = Invoice(
         customer_id=customer.id,
         type="refund",
         paid=0,
@@ -248,7 +245,7 @@ async def test_returns_400_for_unknown_invoice_type(
     session.add(invoice)
     await session.commit()
 
-    record = InvoiceItems(
+    record = InvoiceItem(
         invoice_id=invoice.id,
         item_id="1",
         quantity=1,
@@ -458,7 +455,7 @@ async def test_returns_400_when_discount_both_deleted_and_edited(
 async def test_inventory_after_edit(
     client: AsyncClient,
     session: AsyncSession,
-    make_record: Callable[..., Awaitable[InvoiceItems]],
+    make_record: Callable[..., Awaitable[InvoiceItem]],
     invoice_type: str,
     start: dict[str, int],
     old_qty: int,
@@ -530,7 +527,7 @@ async def test_inventory_after_edit(
 async def test_rejected_edit_leaves_inventory_unchanged(
     client: AsyncClient,
     session: AsyncSession,
-    make_record: Callable[..., Awaitable[InvoiceItems]],
+    make_record: Callable[..., Awaitable[InvoiceItem]],
     invoice_type: str,
     start: dict[str, int],
     old_qty: int,
@@ -555,10 +552,10 @@ async def assert_invariant(session: AsyncSession):
 
     async def totals(invoice_type: str):
         rows_result = await session.execute(
-            select(InvoiceItems.item_id, func.sum(InvoiceItems.quantity))
-            .join(Invoices)
-            .where(Invoices.type == invoice_type)
-            .group_by(InvoiceItems.item_id)
+            select(InvoiceItem.item_id, func.sum(InvoiceItem.quantity))
+            .join(Invoice)
+            .where(Invoice.type == invoice_type)
+            .group_by(InvoiceItem.item_id)
         )
         rows = rows_result.all()
         return dict(rows)
@@ -574,17 +571,17 @@ async def assert_invariant(session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_invariant_holds_across_edits(client: AsyncClient, session: AsyncSession):
-    customer = Customers(id="CUST-1", name="Test Customer")
+    customer = Customer(id="CUST-1", name="Test Customer")
     items = {i: make_item(i) for i in ITEMS}
 
-    buy = Invoices(
+    buy = Invoice(
         customer=customer,
         type="sell_in",
         invoice_code="TX-IN",
         paid=0,
         discounted_total=0,
     )
-    sell = Invoices(
+    sell = Invoice(
         customer=customer,
         type="sell_out",
         invoice_code="TX-OUT",
@@ -592,13 +589,13 @@ async def test_invariant_holds_across_edits(client: AsyncClient, session: AsyncS
         discounted_total=0,
     )
 
-    buy_a = InvoiceItems(
+    buy_a = InvoiceItem(
         invoice=buy, item=items["ITEM-A"], quantity=10, price_snapshot=Decimal(40000)
     )
-    buy_b = InvoiceItems(
+    buy_b = InvoiceItem(
         invoice=buy, item=items["ITEM-B"], quantity=6, price_snapshot=Decimal(40000)
     )
-    sell_a = InvoiceItems(
+    sell_a = InvoiceItem(
         invoice=sell, item=items["ITEM-A"], quantity=4, price_snapshot=Decimal(50000)
     )
 
@@ -630,13 +627,13 @@ async def test_invariant_holds_across_edits(client: AsyncClient, session: AsyncS
 
 
 @pytest.mark.asyncio
-async def discounts_of(session: AsyncSession, record: InvoiceItems):
+async def discounts_of(session: AsyncSession, record: InvoiceItem):
     record_id = record.id  # read before touching the session
     session.expunge_all()
     rows_result = await session.execute(
-        select(Discounts)
-        .where(Discounts.invoice_item_id == record_id)
-        .order_by(Discounts.step)
+        select(Discount)
+        .where(Discount.invoice_item_id == record_id)
+        .order_by(Discount.step)
     )
     return [(d.step, d.type, d.value) for d in rows_result.scalars().all()]
 
@@ -658,9 +655,9 @@ async def test_updates_record_fields(
 
     assert response.status_code == 200, response.json()
     record = await session.get(
-        InvoiceItems,
+        InvoiceItem,
         seed.record_a.id,
-        options=[selectinload(InvoiceItems.invoice)],
+        options=[selectinload(InvoiceItem.invoice)],
         populate_existing=True,
     )
     assert record is not None
@@ -709,7 +706,7 @@ async def test_delete_renumbers_remaining_discounts(
     assert response.status_code == 200, response.json()
     assert await discounts_of(session, seed.record_a) == [(1, "flat", Decimal(1000))]
     # renumbered in place, not deleted and recreated
-    disc_a2 = await session.get(Discounts, disc_a2_id)
+    disc_a2 = await session.get(Discount, disc_a2_id)
     assert disc_a2 is not None
     assert disc_a2.step == 1
 
@@ -719,16 +716,16 @@ async def test_delete_and_add_discount_updates_total(
     client: AsyncClient, session: AsyncSession
 ):
     items = {i: make_item(i) for i in ITEMS}
-    old = Discounts(step=1, type="flat", value=Decimal(5000))
-    kept = Discounts(step=2, type="flat", value=Decimal(1000))
-    invoice = Invoices(
-        customer=Customers(id="CUST-1", name="Test Customer"),
+    old = Discount(step=1, type="flat", value=Decimal(5000))
+    kept = Discount(step=2, type="flat", value=Decimal(1000))
+    invoice = Invoice(
+        customer=Customer(id="CUST-1", name="Test Customer"),
         type="sell_out",
         invoice_code="TX-1",
         paid=0,
         discounted_total=Decimal(88000),  # (50000 - 5000 - 1000) * 2
     )
-    record = InvoiceItems(
+    record = InvoiceItem(
         invoice=invoice,
         item=items["ITEM-A"],
         quantity=2,
@@ -756,7 +753,7 @@ async def test_delete_and_add_discount_updates_total(
         (2, "percentage", Decimal(10)),
     ]
 
-    updated = await session.get(Invoices, invoice_id)
+    updated = await session.get(Invoice, invoice_id)
     assert updated is not None
     # (50000 - 1000) less 10%, times 2
     assert updated.discounted_total == Decimal(88200)
@@ -868,7 +865,7 @@ async def test_other_records_discounts_untouched(
 # --- snapshots ------------------------------------------------------------------
 
 
-def snapshot_contents(snapshot: InvoiceSnapshots):
+def snapshot_contents(snapshot: InvoiceSnapshot):
     """{item_id: (quantity, price, [(step, type, value), ...])}"""
     return {
         trs.item_id: (
@@ -884,13 +881,13 @@ def snapshot_contents(snapshot: InvoiceSnapshots):
 async def all_snapshots(session: AsyncSession):
     session.expunge_all()
     result = await session.execute(
-        select(InvoiceSnapshots)
+        select(InvoiceSnapshot)
         .options(
-            selectinload(InvoiceSnapshots.invoice_item_snapshots).selectinload(
-                InvoiceItemSnapshots.discount_snapshots
+            selectinload(InvoiceSnapshot.invoice_item_snapshots).selectinload(
+                InvoiceItemSnapshot.discount_snapshots
             )
         )
-        .order_by(InvoiceSnapshots.id)
+        .order_by(InvoiceSnapshot.id)
     )
     return result.scalars().all()
 
@@ -969,23 +966,23 @@ async def test_edit_recalculates_discounted_total(
     client: AsyncClient, session: AsyncSession
 ):
     items = {i: make_item(i) for i in ITEMS}
-    disc_a = Discounts(step=1, type="flat", value=Decimal(1000))
-    disc_b = Discounts(step=1, type="percentage", value=Decimal(10))
-    invoice = Invoices(
-        customer=Customers(id="CUST-1", name="Test Customer"),
+    disc_a = Discount(step=1, type="flat", value=Decimal(1000))
+    disc_b = Discount(step=1, type="percentage", value=Decimal(10))
+    invoice = Invoice(
+        customer=Customer(id="CUST-1", name="Test Customer"),
         type="sell_out",
         invoice_code="TX-1",
         paid=0,
         discounted_total=0,  # deliberately wrong, so it must be recalculated
     )
-    record_a = InvoiceItems(
+    record_a = InvoiceItem(
         invoice=invoice,
         item=items["ITEM-A"],
         quantity=2,
         price_snapshot=Decimal(50000),
         discounts=[disc_a],
     )
-    record_b = InvoiceItems(
+    record_b = InvoiceItem(
         invoice=invoice,
         item=items["ITEM-B"],
         quantity=3,
@@ -1015,7 +1012,7 @@ async def test_edit_recalculates_discounted_total(
     )
 
     assert response.status_code == 200, response.json()
-    updated = await session.get(Invoices, invoice_id)
+    updated = await session.get(Invoice, invoice_id)
     assert updated is not None
     # A: (45000 - 1000) * 4 = 176000
     # B: (30000 - 10%) * 3 = 81000

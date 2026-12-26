@@ -1,13 +1,13 @@
 from fastapi.exceptions import HTTPException
 
-from app.models.models import Items
+from app.models.models import Item
 from app.routers.items.schemas import AddOrEditItemResponse
 from app.services.cache_service import increment_async
 from app.services.database import SessionDep
 
 
 async def handle_delete_item(session: SessionDep, id: str) -> AddOrEditItemResponse:
-    item = await session.get(Items, id)
+    item = await session.get(Item, id)
     if item is None:
         raise HTTPException(status_code=404, detail=f"Unable to find invoice {id}")
     await session.delete(item)

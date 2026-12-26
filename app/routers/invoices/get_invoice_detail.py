@@ -2,11 +2,11 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app.models.models import (
-    InvoiceItems,
-    InvoiceItemSnapshots,
-    Invoices,
-    InvoiceSnapshots,
-    Items,
+    Invoice,
+    InvoiceItem,
+    InvoiceItemSnapshot,
+    InvoiceSnapshot,
+    Item,
 )
 from app.routers.invoices.schemas import InvoiceDetailResponse
 from app.services.database import SessionDep
@@ -16,30 +16,30 @@ async def handle_get_invoice_detail(
     session: SessionDep, id: int, item_query: str | None = None
 ) -> InvoiceDetailResponse:
     stmt = (
-        select(Invoices)
-        .where(Invoices.id == id)
+        select(Invoice)
+        .where(Invoice.id == id)
         .options(
-            selectinload(Invoices.invoice_items).options(
-                selectinload(InvoiceItems.discounts),
-                selectinload(InvoiceItems.item),
+            selectinload(Invoice.invoice_items).options(
+                selectinload(InvoiceItem.discounts),
+                selectinload(InvoiceItem.item),
             ),
-            selectinload(Invoices.invoice_snapshots).options(
-                selectinload(InvoiceSnapshots.invoice_item_snapshots).options(
-                    selectinload(InvoiceItemSnapshots.discount_snapshots),
-                    selectinload(InvoiceItemSnapshots.item),
+            selectinload(Invoice.invoice_snapshots).options(
+                selectinload(InvoiceSnapshot.invoice_item_snapshots).options(
+                    selectinload(InvoiceItemSnapshot.discount_snapshots),
+                    selectinload(InvoiceItemSnapshot.item),
                 )
             ),
-            selectinload(Invoices.customer),
+            selectinload(Invoice.customer),
         )
     )
 
     if item_query:
         stmt = stmt.where(
-            Invoices.invoice_items.any(
-                InvoiceItems.item.has(
+            Invoice.invoice_items.any(
+                InvoiceItem.item.has(
                     or_(
-                        Items.id.contains(item_query, autoescape=True),
-                        Items.name.contains(item_query, autoescape=True),
+                        Item.id.contains(item_query, autoescape=True),
+                        Item.name.contains(item_query, autoescape=True),
                     )
                 )
             )

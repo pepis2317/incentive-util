@@ -4,10 +4,10 @@ from typing import TypedDict
 from sqlalchemy.sql import insert
 
 from app.models.models import (
-    DiscountSnapshots,
-    InvoiceItemSnapshots,
-    Invoices,
-    InvoiceSnapshots,
+    DiscountSnapshot,
+    Invoice,
+    InvoiceItemSnapshot,
+    InvoiceSnapshot,
 )
 from app.services.database import SessionDep
 
@@ -19,9 +19,9 @@ class DiscountSnapshotRow(TypedDict):
     type: str
 
 
-async def handle_update_invoice_snapshot(session: SessionDep, invoice: Invoices):
+async def handle_update_invoice_snapshot(session: SessionDep, invoice: Invoice):
     invoice_snapshot_id_result = await session.execute(
-        insert(InvoiceSnapshots)
+        insert(InvoiceSnapshot)
         .values(
             invoice_id=invoice.id,
             invoice_code=invoice.invoice_code,
@@ -29,7 +29,7 @@ async def handle_update_invoice_snapshot(session: SessionDep, invoice: Invoices)
             type=invoice.type,
             paid=invoice.paid,
         )
-        .returning(InvoiceSnapshots.id)
+        .returning(InvoiceSnapshot.id)
     )
     invoice_snapshot_id = invoice_snapshot_id_result.scalar_one()
 
@@ -45,9 +45,9 @@ async def handle_update_invoice_snapshot(session: SessionDep, invoice: Invoices)
 
     if invoice_item_snapshots:
         inserted_invoice_item_snapshots_result = await session.execute(
-            insert(InvoiceItemSnapshots)
+            insert(InvoiceItemSnapshot)
             .values(invoice_item_snapshots)
-            .returning(InvoiceItemSnapshots)
+            .returning(InvoiceItemSnapshot)
         )
         inserted_invoice_item_snapshots = (
             inserted_invoice_item_snapshots_result.scalars().all()
@@ -73,5 +73,5 @@ async def handle_update_invoice_snapshot(session: SessionDep, invoice: Invoices)
 
         if discount_snapshots:
             _ = await session.execute(
-                insert(DiscountSnapshots).values(discount_snapshots)
+                insert(DiscountSnapshot).values(discount_snapshots)
             )

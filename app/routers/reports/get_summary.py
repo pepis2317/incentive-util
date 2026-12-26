@@ -3,12 +3,12 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.models.models import InvoiceItems, Invoices
+from app.models.models import Invoice, InvoiceItem
 from app.routers.reports.schemas import SummaryReportResponse
 from app.services.database import SessionDep
 
 
-def apply_discount(item: InvoiceItems):
+def apply_discount(item: InvoiceItem):
     discounts = item.discounts
     discounted_price = item.price_snapshot
     for discount in discounts:
@@ -19,7 +19,7 @@ def apply_discount(item: InvoiceItems):
     return discounted_price
 
 
-def calculate_discounted_total(invoice_items: list[InvoiceItems]):
+def calculate_discounted_total(invoice_items: list[InvoiceItem]):
     total = 0
     for item in invoice_items:
         discounted_price = apply_discount(item)
@@ -35,22 +35,22 @@ async def handle_get_summary(
     end = (start + timedelta(days=32)).replace(day=1)
 
     invoices_stmt = (
-        select(Invoices)
+        select(Invoice)
         .options(
-            selectinload(Invoices.invoice_items).options(
-                selectinload(InvoiceItems.discounts)
+            selectinload(Invoice.invoice_items).options(
+                selectinload(InvoiceItem.discounts)
             ),
-            selectinload(Invoices.customer),
+            selectinload(Invoice.customer),
         )
-        .where(Invoices.created_at >= start, Invoices.created_at < end)
+        .where(Invoice.created_at >= start, Invoice.created_at < end)
     )
     rows_result = await session.scalars(
-        invoices_stmt.order_by(Invoices.created_at.desc(), Invoices.id)
+        invoices_stmt.order_by(Invoice.created_at.desc(), Invoice.id)
     )
     rows = rows_result.all()
 
-    sell_out_rows: list[Invoices] = []
-    sell_in_rows: list[Invoices] = []
+    sell_out_rows: list[Invoice] = []
+    sell_in_rows: list[Invoice] = []
     for r in rows:
         if r.type == "sell_out":
             sell_out_rows.append(r)

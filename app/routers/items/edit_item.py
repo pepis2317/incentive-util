@@ -1,7 +1,6 @@
 from fastapi import HTTPException
-from sqlalchemy import select
 
-from app.models.models import Items
+from app.models.models import Item
 from app.routers.items.schemas import AddOrEditItemResponse, ItemAddOrEdit
 from app.services.cache_service import increment_async
 from app.services.database import SessionDep
@@ -10,7 +9,7 @@ from app.services.database import SessionDep
 async def handle_edit_item(
     session: SessionDep, body: ItemAddOrEdit
 ) -> AddOrEditItemResponse:
-    item = await session.get(Items, body.id)
+    item = await session.get(Item, body.id)
     if item is None:
         raise HTTPException(status_code=404, detail=f"Unable to find item {id}")
     item.name = body.name

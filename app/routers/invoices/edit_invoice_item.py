@@ -2,10 +2,10 @@ from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import delete, select
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 from sqlalchemy.sql import func, insert
 
-from app.models.models import Discounts, InvoiceItems, Invoices, Items, Stock
+from app.models.models import Discount, Invoice, InvoiceItem, Item, Stock
 from app.routers.invoices.schemas import (
     CreateOrEditInvoiceResponse,
     DiscountEditRow,
@@ -18,13 +18,13 @@ from app.services.update_invoice_snapshot import handle_update_invoice_snapshot
 
 async def get_invoice_item(session: SessionDep, id: int):
     invoice_item = await session.get(
-        InvoiceItems,
+        InvoiceItem,
         id,
         options=[
-            joinedload(InvoiceItems.invoice)
-            .selectinload(Invoices.invoice_items)
-            .selectinload(InvoiceItems.discounts),
-            joinedload(InvoiceItems.discounts),
+            joinedload(InvoiceItem.invoice)
+            .selectinload(Invoice.invoice_items)
+            .selectinload(InvoiceItem.discounts),
+            joinedload(InvoiceItem.discounts),
         ],
     )
     if invoice_item is None:
@@ -33,7 +33,7 @@ async def get_invoice_item(session: SessionDep, id: int):
 
 
 async def check_item_exists(session: SessionDep, item_id: str):
-    item_exists_result = await session.execute(select(Items).where(Items.id == item_id))
+    item_exists_result = await session.execute(select(Item).where(Item.id == item_id))
     item_exists = item_exists_result.scalar_one_or_none()
 
     if item_exists == None:
@@ -44,7 +44,7 @@ async def check_item_exists(session: SessionDep, item_id: str):
 
 
 def check_missing_discounts(
-    discounts: list[Discounts],
+    discounts: list[Discount],
     discounts_to_delete: list[int],
     discounts_to_edit: list[DiscountEditRow],
 ):
@@ -70,14 +70,14 @@ def check_overlapping_discounts(
         )
 
 
-def calculate_undiscounted_total(invoice_items: list[InvoiceItems]):
+def calculate_undiscounted_total(invoice_items: list[InvoiceItem]):
     total = 0
     for item in invoice_items:
         total += item.price_snapshot * item.quantity
     return total
 
 
-def apply_discount(invoice_item: InvoiceItems):
+def apply_discount(invoice_item: InvoiceItem):
     discounts = invoice_item.discounts
     discounted_price = invoice_item.price_snapshot
     for discount in discounts:
@@ -88,7 +88,7 @@ def apply_discount(invoice_item: InvoiceItems):
     return discounted_price
 
 
-def calculate_discounted_total(invoice_items: list[InvoiceItems]):
+def calculate_discounted_total(invoice_items: list[InvoiceItem]):
     total = Decimal(0)
     for item in invoice_items:
         discounted_price = apply_discount(item)
@@ -96,7 +96,7 @@ def calculate_discounted_total(invoice_items: list[InvoiceItems]):
     return total
 
 
-def check_duplicate_items(invoice_items: list[InvoiceItems], item_id: str):
+def check_duplicate_items(invoice_items: list[InvoiceItem], item_id: str):
     invoice_item_ids = {invoice_item.item_id for invoice_item in invoice_items}
     if item_id in invoice_item_ids:
         raise HTTPException(
@@ -184,9 +184,9 @@ async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow
     discounts_by_id = {d.id: d for d in invoice_item.discounts}
     ids_to_delete = set(body.discounts_to_delete)
     _ = await session.execute(
-        delete(Discounts)
-        .where(Discounts.id.in_(ids_to_delete))
-        .where(Discounts.invoice_item_id == invoice_item.id)
+        delete(Discount)
+        .where(Discount.id.in_(ids_to_delete))
+        .where(Discount.invoice_item_id == invoice_item.id)
     )
 
     await session.flush()
@@ -205,8 +205,8 @@ async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow
         discount.step = new_step
 
     latest_step_result = await session.execute(
-        select(func.coalesce(func.max(Discounts.step), 0)).where(
-            Discounts.invoice_item_id == body.invoice_item_id
+        select(func.coalesce(func.max(Discount.step), 0)).where(
+            Discount.invoice_item_id == body.invoice_item_id
         )
     )
     latest_step = latest_step_result.scalar_one()
@@ -222,7 +222,7 @@ async def handle_edit_invoice_item(session: SessionDep, body: InvoiceItemEditRow
     ]
 
     if discounts_to_insert:
-        _ = await session.execute(insert(Discounts).values(discounts_to_insert))
+        _ = await session.execute(insert(Discount).values(discounts_to_insert))
 
     await session.flush()
     await session.refresh(invoice_item, ["discounts"])

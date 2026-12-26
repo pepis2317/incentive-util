@@ -5,9 +5,9 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.sql import select
 
 from app.models.models import (
-    Customers,
-    InvoiceItems,
-    Invoices,
+    Customer,
+    Invoice,
+    InvoiceItem,
 )
 from app.routers.invoices.schemas import (
     CreateOrEditInvoiceResponse,
@@ -19,7 +19,7 @@ from app.services.round_policy import round_nearest_int
 from app.services.update_invoice_snapshot import handle_update_invoice_snapshot
 
 
-def apply_discount(invoice_item: InvoiceItems):
+def apply_discount(invoice_item: InvoiceItem):
     discounts = invoice_item.discounts
     discounted_price = invoice_item.price_snapshot
     for discount in discounts:
@@ -30,7 +30,7 @@ def apply_discount(invoice_item: InvoiceItems):
     return discounted_price
 
 
-def calculate_discounted_total(invoice_items: list[InvoiceItems]):
+def calculate_discounted_total(invoice_items: list[InvoiceItem]):
     total = Decimal(0)
     for item in invoice_items:
         discounted_price = apply_discount(item)
@@ -40,10 +40,10 @@ def calculate_discounted_total(invoice_items: list[InvoiceItems]):
 
 async def get_invoice(session: SessionDep, id: int):
     invoice = await session.get(
-        Invoices,
+        Invoice,
         id,
         options=[
-            selectinload(Invoices.invoice_items).selectinload(InvoiceItems.discounts)
+            selectinload(Invoice.invoice_items).selectinload(InvoiceItem.discounts)
         ],
     )
 
@@ -52,7 +52,7 @@ async def get_invoice(session: SessionDep, id: int):
     return invoice
 
 
-def check_amount(paid: Decimal, items: list[InvoiceItems]):
+def check_amount(paid: Decimal, items: list[InvoiceItem]):
     amount = calculate_discounted_total(items)
     if round_nearest_int(paid) > round_nearest_int(amount):
         raise HTTPException(
@@ -63,9 +63,7 @@ def check_amount(paid: Decimal, items: list[InvoiceItems]):
 
 async def check_existing_code(session: SessionDep, current_id: int, code: str):
     existing_code_result = await session.execute(
-        select(Invoices.id).where(
-            Invoices.invoice_code == code, Invoices.id != current_id
-        )
+        select(Invoice.id).where(Invoice.invoice_code == code, Invoice.id != current_id)
     )
     existing_code = existing_code_result.first()
 
@@ -78,7 +76,7 @@ async def check_existing_code(session: SessionDep, current_id: int, code: str):
 
 async def check_customer_exists(session: SessionDep, customer_id: str):
     customer_exists_result = await session.execute(
-        select(Customers).where(Customers.id == customer_id)
+        select(Customer).where(Customer.id == customer_id)
     )
     customer_exists = customer_exists_result.scalar_one_or_none()
 
